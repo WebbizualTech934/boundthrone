@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity,
   Check,
-  Cpu,
   Database,
   Download,
   HardDrive,
@@ -17,301 +16,194 @@ import {
   Users,
 } from "lucide-react";
 import {
-  LocalArchiveEntry,
-  deleteLocalArchive,
-  listLocalArchives,
-  saveLocalArchive,
-} from "@/lib/client/indexeddb";
+  ClientAIConfig,
+  WorkspaceState,
+  computeWorkspaceStats,
+} from "@/lib/client/store";
 
 interface SettingsViewProps {
-  onDataImported: () => void;
+  workspace: WorkspaceState;
+  hasServerGeminiKey: boolean;
+  onUpdateAiConfig: (next: ClientAIConfig) => void;
+  onImportWorkspace: (imported: Partial<WorkspaceState>) => void;
+  onResetWorkspace: () => void;
 }
 
-interface AdminStats {
-  plan: {
-    mode: string;
-    characterLimit: string;
-    chatLimit: string;
-    messageLimit: string;
-    memoryLimit: string;
-    note: string;
-  };
-  counts: {
-    characters: number;
-    chats: number;
-    messages: number;
-    swipeAlternatives: number;
-    memories: number;
-    activeMemories: number;
-    wallpapers: number;
-    generatedImages: number;
-    personas: number;
-  };
-  memory: {
-    estimatedTokensStored: number;
-    storedTextKb: number;
-    databaseSizeKb: number;
-    uploadsSizeMb: number;
-    freeDiskGb?: number | null;
-    serverRamMb: number;
-    serverHeapMb: number;
-  };
-  providers: {
-    llmActive: string;
-    llmModel: string;
-    hasGeminiKey: boolean;
-    imageActive: string;
-  };
-}
+export function SettingsView({
+  workspace,
+  hasServerGeminiKey,
+  onUpdateAiConfig,
+  onImportWorkspace,
+  onResetWorkspace,
+}: SettingsViewProps) {
+  const [provider, setProvider] = useState<"gemini" | "openai-compatible">(
+    workspace.aiConfig.provider
+  );
+  const [imageProvider, setImageProvider] = useState<"gemini" | "openai-compatible">(
+    workspace.aiConfig.imageProvider
+  );
+  const [geminiApiKey, setGeminiApiKey] = useState(workspace.aiConfig.geminiApiKey);
+  const [geminiModel, setGeminiModel] = useState(
+    workspace.aiConfig.geminiModel || "gemini-3.5-flash-lite"
+  );
+  const [geminiImageModel, setGeminiImageModel] = useState(
+    workspace.aiConfig.geminiImageModel || "gemini-3.1-flash-image"
+  );
+  const [llmBaseUrl, setLlmBaseUrl] = useState(workspace.aiConfig.llmBaseUrl);
+  const [llmApiKey, setLlmApiKey] = useState(workspace.aiConfig.llmApiKey);
+  const [llmModel, setLlmModel] = useState(workspace.aiConfig.llmModel);
 
-export function SettingsView({ onDataImported }: SettingsViewProps) {
-  const [stats, setStats] = useState<AdminStats | null>(null);
-  const [archives, setArchives] = useState<LocalArchiveEntry[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [testingLlm, setTestingLlm] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
-  // Live Runtime AI Provider Config (no .env restart needed)
-  const [llmProvider, setLlmProvider] = useState<"mock" | "gemini" | "openai-compatible">("mock");
-  const [imageProvider, setImageProvider] = useState<"mock" | "gemini" | "openai-compatible">("mock");
-  const [geminiApiKey, setGeminiApiKey] = useState("");
-  const [geminiKeyHint, setGeminiKeyHint] = useState("");
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
-  const [llmBaseUrl, setLlmBaseUrl] = useState("http://localhost:11434/v1");
-  const [llmModel, setLlmModel] = useState("llama3.1:8b");
-  const [savingConfig, setSavingConfig] = useState(false);
+  const stats = useMemo(() => computeWorkspaceStats(workspace), [workspace]);
 
-  async function refreshStats() {
-    const [statsRes, cfgRes] = await Promise.all([
-      fetch("/api/admin/stats").catch(() => null),
-      fetch("/api/config").catch(() => null),
-    ]);
-    if (statsRes?.ok) {
-      setStats(await statsRes.json());
-    }
-    if (cfgRes?.ok) {
-      const { config } = await cfgRes.json();
-      if (config) {
-        setLlmProvider(config.llmProvider);
-        setImageProvider(config.imageProvider);
-        setGeminiKeyHint(config.geminiApiKeyHint || "");
-        setGeminiModel(config.geminiModel || "gemini-2.5-flash");
-        setLlmBaseUrl(config.llmBaseUrl || "http://localhost:11434/v1");
-        setLlmModel(config.llmModel || "llama3.1:8b");
-      }
-    }
+  const isLiveReady =
+    provider === "openai-compatible"
+      ? Boolean(llmBaseUrl.trim())
+      : Boolean(geminiApiKey.trim() || hasServerGeminiKey);
+
+  function buildNextConfig(): ClientAIConfig {
+    return {
+      ...workspace.aiConfig,
+      provider,
+      imageProvider,
+      geminiApiKey: geminiApiKey.trim(),
+      geminiModel: geminiModel.trim() || "gemini-3.5-flash-lite",
+      geminiImageModel: geminiImageModel.trim() || "gemini-3.1-flash-image",
+      llmBaseUrl: llmBaseUrl.trim(),
+      llmApiKey: llmApiKey.trim(),
+      llmModel: llmModel.trim() || "llama3.1:8b",
+    };
   }
 
-  async function handleSaveRuntimeConfig(e: React.FormEvent) {
+  function handleSaveConfig(e: React.FormEvent) {
     e.preventDefault();
-    setSavingConfig(true);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/config", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          llmProvider,
-          imageProvider,
-          ...(geminiApiKey.trim() ? { geminiApiKey: geminiApiKey.trim() } : {}),
-          geminiModel,
-          llmBaseUrl,
-          llmModel,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save AI configuration");
-      setGeminiApiKey("");
-      setNotice("Live AI configuration saved! Changes apply immediately—no server restart needed.");
-      await refreshStats();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to save config");
-    } finally {
-      setSavingConfig(false);
-    }
+    const next = buildNextConfig();
+    onUpdateAiConfig(next);
+    setNotice("Live AI settings saved! All chats and wallpapers use these settings immediately.");
   }
-
-  useEffect(() => {
-    let active = true;
-    const loadInitial = async () => {
-      const [statsRes, cfgRes, localArch] = await Promise.all([
-        fetch("/api/admin/stats").catch(() => null),
-        fetch("/api/config").catch(() => null),
-        listLocalArchives(),
-      ]);
-      if (!active) return;
-      setArchives(localArch);
-      if (statsRes?.ok) {
-        setStats(await statsRes.json());
-      }
-      if (cfgRes?.ok) {
-        const { config } = await cfgRes.json();
-        if (config) {
-          setLlmProvider(config.llmProvider);
-          setImageProvider(config.imageProvider);
-          setGeminiKeyHint(config.geminiApiKeyHint || "");
-          setGeminiModel(config.geminiModel || "gemini-3.5-flash-lite");
-          setLlmBaseUrl(config.llmBaseUrl || "http://localhost:11434/v1");
-          setLlmModel(config.llmModel || "llama3.1:8b");
-        }
-      }
-    };
-    void loadInitial();
-    const es = new EventSource("/api/events");
-    es.addEventListener("stats_updated", () => {
-      void loadInitial();
-    });
-    return () => {
-      active = false;
-      es.close();
-    };
-  }, []);
 
   async function handleTestConnection() {
     setTestingLlm(true);
     setTestResult(null);
+    const cfg = buildNextConfig();
+    onUpdateAiConfig(cfg);
     try {
-      const res = await fetch("/api/status/test", { method: "POST" });
+      const res = await fetch("/api/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cfg),
+      });
       const data = await res.json();
       setTestResult({
         ok: Boolean(data.ok),
         message: data.ok
-          ? `${data.provider} (${data.model}) responded in ${data.latencyMs}ms: "${data.preview}"`
-          : data.message || "Provider connection failed",
+          ? `Connected to ${data.provider} (${data.model}) in ${data.latencyMs}ms: "${data.preview}"`
+          : data.message || "Connection failed",
       });
     } catch {
-      setTestResult({ ok: false, message: "Network error reaching /api/status/test" });
+      setTestResult({ ok: false, message: "Network error reaching /api/ai/test" });
     } finally {
       setTestingLlm(false);
     }
   }
 
-  async function handleExportJson() {
-    setBusy(true);
-    try {
-      const res = await fetch("/api/export");
-      const data = await res.json();
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `bound-throne-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setNotice("Workspace backup downloaded as JSON.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSaveIndexedDbSnapshot() {
-    setBusy(true);
-    try {
-      const res = await fetch("/api/export");
-      const data = await res.json();
-      const entry = await saveLocalArchive(
-        `Snapshot (${data.characters?.length || 0} characters, ${data.chats?.length || 0} chats)`,
-        data
-      );
-      setArchives((prev) => [entry, ...prev]);
-      setNotice("Snapshot saved locally in browser IndexedDB.");
-    } finally {
-      setBusy(false);
-    }
+  function handleExportJson() {
+    const exportPayload = {
+      schemaVersion: "2.0",
+      exportedAt: new Date().toISOString(),
+      characters: workspace.characters,
+      chats: workspace.chats,
+      personas: workspace.personas,
+      memories: workspace.memories,
+      wallpapers: workspace.wallpapers.filter((w) => !w.isPreset),
+      generatedImages: workspace.generatedImages,
+    };
+    const blob = new Blob([JSON.stringify(exportPayload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `bound-throne-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice("Workspace backup downloaded as JSON.");
   }
 
   async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setBusy(true);
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      const res = await fetch("/api/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed),
-      });
-      const result = await res.json();
-      if (!res.ok) throw new Error(result.error || "Import failed");
-      setNotice(
-        `Imported ${result.importedCharacters} character(s) and ${result.importedChats} chat(s).`
-      );
-      onDataImported();
-      refreshStats();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to import JSON file");
+      onImportWorkspace(parsed);
+      setNotice("Backup imported into your local workspace.");
+    } catch {
+      setNotice("Invalid JSON backup file.");
     } finally {
-      setBusy(false);
       e.target.value = "";
-    }
-  }
-
-  async function handleRestoreSnapshot(entry: LocalArchiveEntry) {
-    setBusy(true);
-    try {
-      const res = await fetch("/api/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(entry.payload),
-      });
-      const result = await res.json();
-      if (!res.ok) throw new Error(result.error || "Restore failed");
-      setNotice(
-        `Restored ${result.importedCharacters} character(s) and ${result.importedChats} chat(s).`
-      );
-      onDataImported();
-      refreshStats();
-    } finally {
-      setBusy(false);
     }
   }
 
   return (
     <div className="h-full overflow-y-auto px-4 py-6 pb-24 sm:px-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
-            Admin Dashboard, Memory &amp; KPIs
-          </h1>
-          <p className="mt-1 text-sm text-[#a5a1b0]">
-            Real-time character capacity, memory &amp; storage telemetry, AI provider health,
-            and local backups.
-          </p>
-        </div>
-        <button
-          onClick={refreshStats}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#161620] px-3.5 py-2 text-sm text-[#e2dfe8] hover:border-white/25"
-        >
-          <RefreshCw className="h-4 w-4" /> Refresh KPIs
-        </button>
+      <div className="mb-6">
+        <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
+          Admin, Live AI &amp; Memory KPIs
+        </h1>
+        <p className="mt-1 text-sm text-[#a5a1b0]">
+          100% live real-time workspace—no demo mode, permanent local browser storage, and
+          direct Gemini AI streaming.
+        </p>
       </div>
 
-      {/* Free & Unlimited Plan Status Banner */}
-      <div className="mb-6 rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-[#14171e] to-[#14141c] p-5">
+      {/* Status Banner */}
+      <div
+        className={`mb-6 rounded-2xl border p-5 ${
+          isLiveReady
+            ? "border-emerald-500/35 bg-gradient-to-r from-emerald-950/40 via-[#14171e] to-[#14141c]"
+            : "border-amber-500/35 bg-gradient-to-r from-amber-950/35 via-[#18151d] to-[#14141c]"
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+            <div
+              className={`flex h-11 w-11 items-center justify-center rounded-xl ${
+                isLiveReady
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : "bg-amber-500/15 text-amber-300"
+              }`}
+            >
               <InfinityIcon className="h-6 w-6" />
             </div>
             <div>
               <h2 className="font-display text-lg font-bold text-white">
-                {stats?.plan.mode || "Local-First • Free & Unlimited"}
+                {isLiveReady
+                  ? "Live Real-Time AI Connected • Unlimited Local Storage"
+                  : "Paste Your Gemini API Key Below to Chat Live"}
               </h2>
-              <p className="text-sm text-emerald-200/85">
-                {stats?.plan.note ||
-                  "Create unlimited characters, unlimited chats, and unlimited memories with zero paywalls."}
+              <p className="text-sm text-[#d2cedb]">
+                {isLiveReady
+                  ? "Your characters, chats, and memories save permanently on your device with zero character caps."
+                  : "Get a free key from Google AI Studio (aistudio.google.com/apikey) and paste it below."}
               </p>
             </div>
           </div>
-          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-200">
-            No Character Cap
+          <span
+            className={`rounded-full border px-3.5 py-1 text-xs font-semibold ${
+              isLiveReady
+                ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
+                : "border-amber-400/35 bg-amber-500/15 text-amber-200"
+            }`}
+          >
+            {isLiveReady ? "LIVE" : "KEY NEEDED"}
           </span>
         </div>
       </div>
@@ -326,29 +218,26 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-white/10 bg-[#14141c] p-4">
           <div className="flex items-center justify-between text-xs text-[#a5a1b0]">
-            <span>Characters Created</span>
+            <span>Characters</span>
             <Users className="h-4 w-4 text-[#d4af63]" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold text-white">
-            {stats?.counts.characters ?? 0}{" "}
+            {stats.characters}{" "}
             <span className="text-sm font-normal text-emerald-300">/ Unlimited</span>
           </p>
-          <p className="mt-1 text-xs text-[#8a8596]">
-            {stats?.counts.personas ?? 0} user profile(s)
-          </p>
+          <p className="mt-1 text-xs text-[#8a8596]">{stats.personas} user profile(s)</p>
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#14141c] p-4">
           <div className="flex items-center justify-between text-xs text-[#a5a1b0]">
-            <span>Chats &amp; Turns</span>
+            <span>Chats &amp; Messages</span>
             <MessageSquare className="h-4 w-4 text-[#d62d44]" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold text-white">
-            {stats?.counts.chats ?? 0}{" "}
-            <span className="text-sm font-normal text-[#a5a1b0]">chats</span>
+            {stats.chats} <span className="text-sm font-normal text-[#a5a1b0]">chats</span>
           </p>
           <p className="mt-1 text-xs text-[#8a8596]">
-            {stats?.counts.messages ?? 0} msgs • {stats?.counts.swipeAlternatives ?? 0} swipes
+            {stats.messages} msgs • {stats.swipes} swipes
           </p>
         </div>
 
@@ -358,125 +247,59 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
             <Activity className="h-4 w-4 text-[#d4af63]" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold text-white">
-            {stats?.memory.estimatedTokensStored.toLocaleString() ?? 0}{" "}
+            {stats.estimatedTokens.toLocaleString()}{" "}
             <span className="text-sm font-normal text-[#a5a1b0]">tokens</span>
           </p>
           <p className="mt-1 text-xs text-[#8a8596]">
-            {stats?.counts.activeMemories ?? 0}/{stats?.counts.memories ?? 0} active memory cards
+            {stats.activeMemories}/{stats.memories} active memory cards
           </p>
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#14141c] p-4">
           <div className="flex items-center justify-between text-xs text-[#a5a1b0]">
-            <span>RAM &amp; Disk Storage</span>
-            <Cpu className="h-4 w-4 text-emerald-400" />
+            <span>Local Storage Used</span>
+            <HardDrive className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold text-white">
-            {stats?.memory.serverRamMb ?? 0}{" "}
-            <span className="text-sm font-normal text-[#a5a1b0]">MB RAM</span>
+            {stats.storageMb >= 1 ? `${stats.storageMb} MB` : `${stats.storageKb} KB`}
           </p>
           <p className="mt-1 text-xs text-[#8a8596]">
-            DB: {stats?.memory.databaseSizeKb ?? 0} KB • Media:{" "}
-            {stats?.memory.uploadsSizeMb ?? 0} MB
-            {stats?.memory.freeDiskGb != null
-              ? ` • ${stats.memory.freeDiskGb} GB free`
-              : ""}
+            {stats.wallpapers} wallpapers • {stats.generatedImages} scenes
           </p>
         </div>
       </div>
 
-      {/* Active AI Providers */}
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-white/10 bg-[#14141c] p-4">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-medium uppercase tracking-wider text-[#a5a1b0]">
-              Chat AI Engine
-            </p>
-            <button
-              onClick={handleTestConnection}
-              disabled={testingLlm}
-              className="rounded-lg border border-[#d4af63]/40 bg-[#d4af63]/15 px-2.5 py-1 text-xs font-medium text-[#f0d8a8] hover:bg-[#d4af63]/25 disabled:opacity-50"
-            >
-              {testingLlm ? "Testing..." : "Test"}
-            </button>
-          </div>
-          <p className="mt-1.5 font-display text-lg font-bold capitalize text-white">
-            {stats?.providers.llmActive || "..."}
-          </p>
-          <p className="mt-0.5 text-sm text-[#d4af63]">{stats?.providers.llmModel}</p>
-        </div>
-
-        <div className="rounded-2xl border border-white/10 bg-[#14141c] p-4">
-          <p className="text-xs font-medium uppercase tracking-wider text-[#a5a1b0]">
-            Gemini AI Image / Wallpaper
-          </p>
-          <p className="mt-1.5 font-display text-lg font-bold capitalize text-white">
-            {stats?.providers.imageActive || "..."}
-          </p>
-          <p className="mt-0.5 text-sm text-[#a5a1b0]">
-            {stats?.providers.hasGeminiKey
-              ? "Gemini API key detected"
-              : "Set GEMINI_API_KEY in .env for live Gemini AI"}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-white/10 bg-[#14141c] p-4">
-          <p className="text-xs font-medium uppercase tracking-wider text-[#a5a1b0]">
-            Wallpapers &amp; Scenes
-          </p>
-          <p className="mt-1.5 font-display text-lg font-bold text-white">
-            {stats?.counts.wallpapers ?? 0} Wallpapers
-          </p>
-          <p className="mt-0.5 text-sm text-[#a5a1b0]">
-            {stats?.counts.generatedImages ?? 0} generated scene frame(s)
-          </p>
-        </div>
-      </div>
-
-      {testResult && (
-        <div
-          className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
-            testResult.ok
-              ? "border-emerald-500/35 bg-emerald-950/30 text-emerald-200"
-              : "border-[#d62d44]/40 bg-[#b82235]/20 text-[#f2b5bd]"
-          }`}
-        >
-          {testResult.message}
-        </div>
-      )}
-
-      {/* Live In-App Gemini AI & Local LLM Configuration */}
+      {/* Live AI Provider Config */}
       <form
-        onSubmit={handleSaveRuntimeConfig}
+        onSubmit={handleSaveConfig}
         className="mt-6 rounded-2xl border border-[#d4af63]/30 bg-gradient-to-br from-[#191622] to-[#13131b] p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-white">
             <KeyRound className="h-4 w-4 text-[#d4af63]" />
-            Live AI Engine &amp; Gemini API Setup (Instant — No Restart)
+            Google Gemini &amp; Local AI Configuration
           </h2>
-          {geminiKeyHint && (
+          {hasServerGeminiKey && !geminiApiKey && (
             <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-xs text-emerald-200">
-              Key Saved: {geminiKeyHint}
+              Using Netlify Server Key
             </span>
           )}
         </div>
         <p className="mt-1 text-sm text-[#a5a1b0]">
-          Switch between free local mode, live Google Gemini AI (chat + photorealistic Imagen
-          wallpapers), or local Ollama/LM Studio right here.
+          Your API key is stored privately in your browser and sent directly to Gemini on each
+          request—no demo mode and no server restarts.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="text-xs font-medium text-[#c9c5d3]">Chat AI Provider</label>
             <select
-              value={llmProvider}
+              value={provider}
               onChange={(e) =>
-                setLlmProvider(e.target.value as "mock" | "gemini" | "openai-compatible")
+                setProvider(e.target.value as "gemini" | "openai-compatible")
               }
               className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
             >
-              <option value="mock">Free Local Simulator (No API Key)</option>
               <option value="gemini">Google Gemini AI (Live)</option>
               <option value="openai-compatible">Local Ollama / LM Studio / OpenRouter</option>
             </select>
@@ -484,17 +307,16 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
 
           <div>
             <label className="text-xs font-medium text-[#c9c5d3]">
-              Wallpaper &amp; Scene Image AI
+              Wallpaper &amp; Scene AI Provider
             </label>
             <select
               value={imageProvider}
               onChange={(e) =>
-                setImageProvider(e.target.value as "mock" | "gemini" | "openai-compatible")
+                setImageProvider(e.target.value as "gemini" | "openai-compatible")
               }
               className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
             >
-              <option value="mock">Local Instant Fallback (Free)</option>
-              <option value="gemini">Google Gemini Imagen (Photorealistic)</option>
+              <option value="gemini">Google Gemini Image / Imagen</option>
               <option value="openai-compatible">OpenAI-Compatible Image API</option>
             </select>
           </div>
@@ -508,7 +330,9 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
               value={geminiApiKey}
               onChange={(e) => setGeminiApiKey(e.target.value)}
               placeholder={
-                geminiKeyHint ? `Saved (${geminiKeyHint}) — paste to replace` : "AIza..."
+                hasServerGeminiKey
+                  ? "Server key active (optional override)"
+                  : "Paste your Gemini API key..."
               }
               className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white placeholder-[#787385] outline-none focus:border-[#d4af63]/50"
             />
@@ -519,22 +343,32 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
             <input
               value={geminiModel}
               onChange={(e) => setGeminiModel(e.target.value)}
-              placeholder="gemini-2.5-flash"
+              placeholder="gemini-3.5-flash-lite"
               className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
             />
           </div>
 
-          {llmProvider === "openai-compatible" && (
+          <div>
+            <label className="text-xs font-medium text-[#c9c5d3]">Gemini Image Model</label>
+            <input
+              value={geminiImageModel}
+              onChange={(e) => setGeminiImageModel(e.target.value)}
+              placeholder="gemini-3.1-flash-image"
+              className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
+            />
+          </div>
+
+          {provider === "openai-compatible" && (
             <>
               <div>
                 <label className="text-xs font-medium text-[#c9c5d3]">
-                  Local / OpenAI-Compatible Base URL
+                  OpenAI-Compatible Base URL
                 </label>
                 <input
                   value={llmBaseUrl}
                   onChange={(e) => setLlmBaseUrl(e.target.value)}
                   placeholder="http://localhost:11434/v1"
-                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
+                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none"
                 />
               </div>
               <div>
@@ -543,7 +377,19 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
                   value={llmModel}
                   onChange={(e) => setLlmModel(e.target.value)}
                   placeholder="llama3.1:8b"
-                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
+                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#c9c5d3]">
+                  Endpoint API Key (optional)
+                </label>
+                <input
+                  type="password"
+                  value={llmApiKey}
+                  onChange={(e) => setLlmApiKey(e.target.value)}
+                  placeholder="Optional bearer token"
+                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none"
                 />
               </div>
             </>
@@ -553,11 +399,10 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
           <button
             type="submit"
-            disabled={savingConfig}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#b82235] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#cf283d] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#b82235] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#cf283d]"
           >
             <Check className="h-4 w-4" />
-            {savingConfig ? "Saving..." : "Save & Apply Live"}
+            Save Live Settings
           </button>
           <button
             type="button"
@@ -566,33 +411,44 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
             className="inline-flex items-center gap-2 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/10 px-4 py-2.5 text-sm font-medium text-[#f0d8a8] hover:bg-[#d4af63]/20 disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${testingLlm ? "animate-spin" : ""}`} />
-            {testingLlm ? "Testing Connection..." : "Test Live Connection"}
+            {testingLlm ? "Testing..." : "Test Live Connection"}
           </button>
         </div>
+
+        {testResult && (
+          <div
+            className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
+              testResult.ok
+                ? "border-emerald-500/35 bg-emerald-950/30 text-emerald-200"
+                : "border-[#d62d44]/40 bg-[#b82235]/20 text-[#f2b5bd]"
+            }`}
+          >
+            {testResult.message}
+          </div>
+        )}
       </form>
 
-      {/* Export / Import */}
+      {/* Backup & Reset */}
       <div className="mt-6 rounded-2xl border border-white/10 bg-[#14141c] p-5">
         <h2 className="flex items-center gap-2 font-display text-base font-bold text-white">
           <Database className="h-4 w-4 text-[#d4af63]" />
-          Local Backup, Export &amp; Import
+          Backup, Import &amp; Clean Reset
         </h2>
         <p className="mt-1 text-sm text-[#a5a1b0]">
-          Export all characters, profiles, memories, and full chat histories as portable JSON,
-          or store snapshots locally in your browser&apos;s IndexedDB.
+          Export all characters, chats, and memories as JSON, import an existing archive, or
+          wipe everything back to a fresh empty workspace.
         </p>
 
-        <div className="mt-4 flex flex-wrap gap-2.5">
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
           <button
             onClick={handleExportJson}
-            disabled={busy}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#b82235] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#cf283d] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/12 bg-white/5 px-4 py-2.5 text-sm font-medium text-white hover:bg-white/10"
           >
             <Download className="h-4 w-4" />
-            Export Workspace JSON
+            Export JSON Backup
           </button>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/10 px-4 py-2.5 text-sm font-medium text-[#f0d8a8] transition hover:bg-[#d4af63]/20">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/10 px-4 py-2.5 text-sm font-medium text-[#f0d8a8] hover:bg-[#d4af63]/20">
             <Upload className="h-4 w-4" />
             Import JSON Backup
             <input
@@ -603,61 +459,35 @@ export function SettingsView({ onDataImported }: SettingsViewProps) {
             />
           </label>
 
-          <button
-            onClick={handleSaveIndexedDbSnapshot}
-            disabled={busy}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/12 bg-white/5 px-4 py-2.5 text-sm text-[#e2dfe8] transition hover:bg-white/10 disabled:opacity-50"
-          >
-            <HardDrive className="h-4 w-4" />
-            Save Browser Snapshot
-          </button>
-        </div>
-      </div>
-
-      {/* IndexedDB Snapshots */}
-      <div className="mt-6 rounded-2xl border border-white/10 bg-[#14141c] p-5">
-        <h2 className="font-display text-base font-bold text-white">
-          Browser IndexedDB Snapshots ({archives.length})
-        </h2>
-        {archives.length === 0 ? (
-          <p className="mt-2 text-sm text-[#a5a1b0]">
-            No local snapshots saved yet. Unsent chat drafts are saved automatically.
-          </p>
-        ) : (
-          <div className="mt-3 space-y-2">
-            {archives.map((entry) => (
-              <div
-                key={entry.id}
-                className="flex items-center justify-between rounded-xl border border-white/8 bg-[#0f0f16] px-4 py-3"
+          {!confirmReset ? (
+            <button
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#d62d44]/35 bg-[#b82235]/15 px-4 py-2.5 text-sm font-medium text-[#f2b5bd] hover:bg-[#b82235]/30"
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete All Characters &amp; Chats
+            </button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  onResetWorkspace();
+                  setConfirmReset(false);
+                  setNotice("All characters, chats, and stats have been cleared.");
+                }}
+                className="rounded-xl bg-[#b82235] px-4 py-2.5 text-sm font-semibold text-white"
               >
-                <div>
-                  <p className="text-sm font-medium text-white">{entry.label}</p>
-                  <p className="text-xs text-[#8a8596]">
-                    Saved {new Date(entry.savedAt).toLocaleString()}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => handleRestoreSnapshot(entry)}
-                    disabled={busy}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-3 py-1.5 text-xs text-[#e2dfe8] hover:border-[#d4af63]/45"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" /> Restore
-                  </button>
-                  <button
-                    onClick={async () => {
-                      await deleteLocalArchive(entry.id);
-                      setArchives((prev) => prev.filter((a) => a.id !== entry.id));
-                    }}
-                    className="rounded-lg p-1.5 text-[#a5a1b0] hover:text-[#f2b5bd]"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+                Confirm Wipe Everything
+              </button>
+              <button
+                onClick={() => setConfirmReset(false)}
+                className="rounded-xl border border-white/15 px-3 py-2.5 text-sm text-[#c9c5d3]"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Plus, Trash2, Upload, X } from "lucide-react";
+import { fileToDataUrl, generateId } from "@/lib/client/store";
 import {
   DEFAULT_TONE_CONTROLS,
   ExampleDialogue,
@@ -96,12 +97,8 @@ export function CharacterStudioModal({
     setUploading(true);
     setError(null);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload failed");
-      setAvatarUrl(data.url);
+      const dataUrl = await fileToDataUrl(file, 768);
+      setAvatarUrl(dataUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Avatar upload failed");
     } finally {
@@ -119,10 +116,13 @@ export function CharacterStudioModal({
     setSaving(true);
     setError(null);
     try {
-      const payload = {
+      const now = new Date().toISOString();
+      const charId = isEditing ? character!.id : generateId("char");
+      const savedCharacter: SerializedCharacter = {
+        id: charId,
         name: name.trim(),
         epithet: epithet.trim(),
-        archetype: archetype.trim() || "Dark Sovereign",
+        archetype: archetype.trim() || "Modern Character",
         avatarUrl,
         lore,
         physiqueNotes,
@@ -139,25 +139,23 @@ export function CharacterStudioModal({
         toneControls,
         memorySummary,
         defaultWallpaperId: defaultWallpaperId || null,
+        forkedFromId: character?.forkedFromId ?? null,
+        createdAt: character?.createdAt || now,
+        updatedAt: now,
         visualAnchor: {
+          id: character?.visualAnchor?.id || generateId("va"),
+          characterId: charId,
           stylePrompt,
           physicalTraits: physicalTraits || physiqueNotes,
           wardrobe,
           lightingPalette,
           negativePrompt,
+          referenceImageUrl: character?.visualAnchor?.referenceImageUrl ?? null,
+          seed: character?.visualAnchor?.seed ?? null,
         },
       };
 
-      const url = isEditing ? `/api/characters/${character!.id}` : "/api/characters";
-      const method = isEditing ? "PATCH" : "POST";
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save character");
-      onSaved(data.character);
+      onSaved(savedCharacter);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
     } finally {

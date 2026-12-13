@@ -1,0 +1,321 @@
+"use client";
+
+import {
+  DEFAULT_WALLPAPER_SETTINGS,
+  SerializedCharacter,
+  SerializedChat,
+  SerializedGeneratedImage,
+  SerializedMemory,
+  SerializedPersona,
+  SerializedWallpaper,
+} from "@/lib/types";
+
+export interface ClientAIConfig {
+  provider: "gemini" | "openai-compatible";
+  geminiApiKey: string;
+  geminiModel: string;
+  llmBaseUrl: string;
+  llmApiKey: string;
+  llmModel: string;
+  imageProvider: "gemini" | "openai-compatible";
+  geminiImageModel: string;
+  imageBaseUrl: string;
+  imageApiKey: string;
+  imageModel: string;
+}
+
+export interface WorkspaceState {
+  version: number;
+  characters: SerializedCharacter[];
+  chats: SerializedChat[];
+  personas: SerializedPersona[];
+  memories: SerializedMemory[];
+  wallpapers: SerializedWallpaper[];
+  generatedImages: SerializedGeneratedImage[];
+  aiConfig: ClientAIConfig;
+}
+
+export const DEFAULT_AI_CONFIG: ClientAIConfig = {
+  provider: "gemini",
+  geminiApiKey: "",
+  geminiModel: "gemini-3.5-flash-lite",
+  llmBaseUrl: "http://localhost:11434/v1",
+  llmApiKey: "",
+  llmModel: "llama3.1:8b",
+  imageProvider: "gemini",
+  geminiImageModel: "gemini-3.1-flash-image",
+  imageBaseUrl: "",
+  imageApiKey: "",
+  imageModel: "dall-e-3",
+};
+
+export const PRESET_WALLPAPERS: SerializedWallpaper[] = [
+  {
+    id: "preset-penthouse-night",
+    name: "Midnight Penthouse",
+    url: "/presets/penthouse-night.jpg",
+    isPreset: true,
+    category: "City",
+    defaultBlur: 3,
+    defaultDim: 52,
+    defaultVignette: 65,
+    characterId: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "preset-midnight-gym",
+    name: "Underground Boxing Gym",
+    url: "/presets/midnight-gym.jpg",
+    isPreset: true,
+    category: "Gym",
+    defaultBlur: 3,
+    defaultDim: 54,
+    defaultVignette: 68,
+    characterId: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "preset-rainy-street",
+    name: "Downtown Rain 2 AM",
+    url: "/presets/rainy-street.jpg",
+    isPreset: true,
+    category: "Street",
+    defaultBlur: 4,
+    defaultDim: 50,
+    defaultVignette: 70,
+    characterId: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "preset-private-lounge",
+    name: "Private Executive Lounge",
+    url: "/presets/private-lounge.jpg",
+    isPreset: true,
+    category: "Interior",
+    defaultBlur: 3,
+    defaultDim: 56,
+    defaultVignette: 66,
+    characterId: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+];
+
+export function createEmptyWorkspace(): WorkspaceState {
+  return {
+    version: 2,
+    characters: [],
+    chats: [],
+    personas: [],
+    memories: [],
+    wallpapers: [...PRESET_WALLPAPERS],
+    generatedImages: [],
+    aiConfig: { ...DEFAULT_AI_CONFIG },
+  };
+}
+
+const DB_NAME = "bound-throne-workspace-v2";
+const DB_VERSION = 1;
+const STORE_NAME = "state";
+const STATE_KEY = "workspace";
+
+function openWorkspaceDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === "undefined" || !("indexedDB" in window)) {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const req = window.indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function loadWorkspace(): Promise<WorkspaceState> {
+  try {
+    const db = await openWorkspaceDb();
+    const raw = await new Promise<WorkspaceState | undefined>((resolve) => {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const req = tx.objectStore(STORE_NAME).get(STATE_KEY);
+      req.onsuccess = () => resolve(req.result as WorkspaceState | undefined);
+      req.onerror = () => resolve(undefined);
+    });
+    if (!raw) {
+      const fresh = createEmptyWorkspace();
+      await saveWorkspace(fresh);
+      return fresh;
+    }
+    // Ensure presets always exist alongside custom wallpapers
+    const existingIds = new Set((raw.wallpapers || []).map((w) => w.id));
+    const mergedWallpapers = [
+      ...(raw.wallpapers || []),
+      ...PRESET_WALLPAPERS.filter((p) => !existingIds.has(p.id)),
+    ];
+    return {
+      ...createEmptyWorkspace(),
+      ...raw,
+      wallpapers: mergedWallpapers,
+      aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
+    };
+  } catch {
+    return createEmptyWorkspace();
+  }
+}
+
+export async function saveWorkspace(state: WorkspaceState): Promise<void> {
+  try {
+    const db = await openWorkspaceDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).put(state, STATE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+      const bc = new BroadcastChannel("bound-throne-sync");
+      bc.postMessage({ type: "workspace_updated", ts: Date.now() });
+      bc.close();
+    }
+  } catch {
+    // Ignore storage errors in private browsing
+  }
+}
+
+export function generateId(prefix = "bt"): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function createChatRecord(
+  character: SerializedCharacter,
+  persona: SerializedPersona | null,
+  wallpapers: SerializedWallpaper[],
+  title?: string
+): SerializedChat {
+  const now = new Date().toISOString();
+  const defaultWp = wallpapers.find((w) => w.id === character.defaultWallpaperId);
+  const wpSettings = defaultWp
+    ? {
+        blur: defaultWp.defaultBlur,
+        dim: defaultWp.defaultDim,
+        vignette: defaultWp.defaultVignette,
+      }
+    : { ...DEFAULT_WALLPAPER_SETTINGS };
+
+  const chatId = generateId("chat");
+  const initialMessages = character.greeting.trim()
+    ? [
+        {
+          id: generateId("msg"),
+          chatId,
+          role: "assistant" as const,
+          orderIndex: 0,
+          activeIndex: 0,
+          isPinned: false,
+          createdAt: now,
+          alternatives: [
+            {
+              id: generateId("alt"),
+              content: character.greeting.trim(),
+              createdAt: now,
+              model: "greeting",
+            },
+          ],
+          generatedImages: [],
+        },
+      ]
+    : [];
+
+  return {
+    id: chatId,
+    characterId: character.id,
+    personaId: persona?.id ?? null,
+    title: title?.trim() || `Chat with ${character.name}`,
+    wallpaperOverrideId: null,
+    wallpaperSettings: wpSettings,
+    memorySummaryOverride: null,
+    parentChatId: null,
+    branchedFromMessageId: null,
+    createdAt: now,
+    updatedAt: now,
+    character,
+    persona,
+    wallpaperOverride: null,
+    messages: initialMessages,
+    _count: { messages: initialMessages.length },
+  };
+}
+
+export async function fileToDataUrl(file: File, maxDim = 1024): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.onload = () => {
+      const rawUrl = String(reader.result || "");
+      if (!file.type.startsWith("image/") || file.type === "image/svg+xml" || file.size < 250_000) {
+        resolve(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.86));
+      };
+      img.onerror = () => resolve(rawUrl);
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function computeWorkspaceStats(state: WorkspaceState) {
+  let messageCount = 0;
+  let swipeCount = 0;
+  let totalTextChars = 0;
+
+  for (const chat of state.chats) {
+    const msgs = chat.messages || [];
+    messageCount += msgs.length;
+    for (const m of msgs) {
+      swipeCount += Math.max(1, m.alternatives.length);
+      for (const a of m.alternatives) {
+        totalTextChars += (a.content || "").length;
+      }
+    }
+  }
+
+  const serializedBytes = new Blob([JSON.stringify(state)]).size;
+
+  return {
+    characters: state.characters.length,
+    chats: state.chats.length,
+    messages: messageCount,
+    swipes: swipeCount,
+    memories: state.memories.length,
+    activeMemories: state.memories.filter((m) => m.isActive).length,
+    personas: state.personas.length,
+    wallpapers: state.wallpapers.length,
+    generatedImages: state.generatedImages.length,
+    estimatedTokens: Math.round(totalTextChars / 4),
+    storageKb: Number((serializedBytes / 1024).toFixed(1)),
+    storageMb: Number((serializedBytes / (1024 * 1024)).toFixed(2)),
+  };
+}

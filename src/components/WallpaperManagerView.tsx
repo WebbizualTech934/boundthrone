@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import { Check, Image as ImageIcon, Sparkles, Trash2, Upload } from "lucide-react";
+import { ClientAIConfig, fileToDataUrl, generateId } from "@/lib/client/store";
 import { SerializedCharacter, SerializedWallpaper } from "@/lib/types";
 
 interface WallpaperManagerViewProps {
   wallpapers: SerializedWallpaper[];
   characters: SerializedCharacter[];
+  aiConfig: ClientAIConfig;
   onWallpapersChange: (wallpapers: SerializedWallpaper[]) => void;
   onAssignToCharacter: (characterId: string, wallpaperId: string) => Promise<void>;
 }
@@ -21,6 +23,7 @@ const QUICK_AI_PROMPTS = [
 export function WallpaperManagerView({
   wallpapers,
   characters,
+  aiConfig,
   onWallpapersChange,
   onAssignToCharacter,
 }: WallpaperManagerViewProps) {
@@ -48,27 +51,36 @@ export function WallpaperManagerView({
     setError(null);
     setAiNotice(null);
     try {
-      const res = await fetch("/api/wallpapers/generate", {
+      const res = await fetch("/api/ai/image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prompt: aiPrompt.trim(),
-          category: "Gemini AI",
-          defaultBlur: blur,
-          defaultDim: dim,
-          defaultVignette: vignette,
+          characterName: "Environment",
+          scenePrompt: aiPrompt.trim(),
+          aiConfig,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "AI wallpaper generation failed");
-      onWallpapersChange([data.wallpaper, ...wallpapers]);
-      setPreviewWp(data.wallpaper);
+
+      const created: SerializedWallpaper = {
+        id: generateId("wp"),
+        name:
+          aiPrompt.trim().slice(0, 42) +
+          (aiPrompt.trim().length > 42 ? "..." : ""),
+        url: data.imageUrl,
+        isPreset: false,
+        category: "Gemini AI",
+        defaultBlur: blur,
+        defaultDim: dim,
+        defaultVignette: vignette,
+        characterId: null,
+        createdAt: new Date().toISOString(),
+      };
+      onWallpapersChange([created, ...wallpapers]);
+      setPreviewWp(created);
       setAiPrompt("");
-      setAiNotice(
-        data.usedGemini
-          ? "Generated photorealistic wallpaper with Gemini AI Imagen!"
-          : "Generated wallpaper using local fallback (add GEMINI_API_KEY + IMAGE_PROVIDER=\"gemini\" in .env for live Gemini Imagen photorealism)."
-      );
+      setAiNotice(`Generated photorealistic wallpaper with ${data.provider || "Gemini AI"}!`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Generation failed");
     } finally {
@@ -82,19 +94,21 @@ export function WallpaperManagerView({
     setUploading(true);
     setError(null);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("name", name.trim() || file.name.replace(/\.[^.]+$/, ""));
-      form.append("category", category);
-      form.append("defaultBlur", String(blur));
-      form.append("defaultDim", String(dim));
-      form.append("defaultVignette", String(vignette));
-
-      const res = await fetch("/api/wallpapers", { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload failed");
-      onWallpapersChange([data.wallpaper, ...wallpapers]);
-      setPreviewWp(data.wallpaper);
+      const dataUrl = await fileToDataUrl(file, 1600);
+      const created: SerializedWallpaper = {
+        id: generateId("wp"),
+        name: name.trim() || file.name.replace(/\.[^.]+$/, ""),
+        url: dataUrl,
+        isPreset: false,
+        category,
+        defaultBlur: blur,
+        defaultDim: dim,
+        defaultVignette: vignette,
+        characterId: null,
+        createdAt: new Date().toISOString(),
+      };
+      onWallpapersChange([created, ...wallpapers]);
+      setPreviewWp(created);
       setName("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
@@ -105,12 +119,9 @@ export function WallpaperManagerView({
   }
 
   async function handleDelete(id: string) {
-    const res = await fetch(`/api/wallpapers/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      const next = wallpapers.filter((w) => w.id !== id);
-      onWallpapersChange(next);
-      if (previewWp?.id === id) setPreviewWp(next[0] || null);
-    }
+    const next = wallpapers.filter((w) => w.id !== id);
+    onWallpapersChange(next);
+    if (previewWp?.id === id) setPreviewWp(next[0] || null);
   }
 
   return (

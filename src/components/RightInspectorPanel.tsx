@@ -12,6 +12,10 @@ import {
   X,
 } from "lucide-react";
 import {
+  ClientAIConfig,
+  generateId,
+} from "@/lib/client/store";
+import {
   SerializedCharacter,
   SerializedChat,
   SerializedMemory,
@@ -27,6 +31,7 @@ interface RightInspectorPanelProps {
   memories: SerializedMemory[];
   wallpapers: SerializedWallpaper[];
   personas: SerializedPersona[];
+  aiConfig: ClientAIConfig;
   onClose?: () => void;
   onUpdateChat: (patch: {
     personaId?: string | null;
@@ -44,6 +49,7 @@ export function RightInspectorPanel({
   memories,
   wallpapers,
   personas,
+  aiConfig,
   onClose,
   onUpdateChat,
   onUpdateCharacterTone,
@@ -82,7 +88,18 @@ export function RightInspectorPanel({
   async function handleAutoSummarize() {
     setSummarizing(true);
     try {
-      const res = await fetch(`/api/chats/${chat.id}/summarize`, { method: "POST" });
+      const lines = (chat.messages || []).map((m) => {
+        const speaker = m.role === "user" ? chat.persona?.name || "User" : character.name;
+        const text = (m.alternatives[m.activeIndex]?.content || "")
+          .replace(/\[scene:[^\]]+\]/gi, "")
+          .trim();
+        return `${speaker}: ${text}`;
+      });
+      const res = await fetch("/api/ai/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lines, characterName: character.name, aiConfig }),
+      });
       const data = await res.json();
       if (res.ok && data.summary) {
         setMemorySummary(data.summary);
@@ -96,35 +113,28 @@ export function RightInspectorPanel({
   async function handleAddMemory(e: React.FormEvent) {
     e.preventDefault();
     if (!newMemTitle.trim() || !newMemContent.trim()) return;
-    const res = await fetch("/api/memories", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        characterId: character.id,
-        chatId: chat.id,
-        title: newMemTitle.trim(),
-        content: newMemContent.trim(),
-        category: "lore",
-        keywords: newMemKeywords
-          .split(",")
-          .map((k) => k.trim())
-          .filter(Boolean),
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.memory) {
-      onMemoriesChange([data.memory, ...memories]);
-      setNewMemTitle("");
-      setNewMemContent("");
-      setNewMemKeywords("");
-    }
+    const created: SerializedMemory = {
+      id: generateId("mem"),
+      characterId: character.id,
+      chatId: chat.id,
+      title: newMemTitle.trim(),
+      content: newMemContent.trim(),
+      category: "lore",
+      keywords: newMemKeywords
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean),
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    onMemoriesChange([created, ...memories]);
+    setNewMemTitle("");
+    setNewMemContent("");
+    setNewMemKeywords("");
   }
 
   async function handleDeleteMemory(id: string) {
-    const res = await fetch(`/api/memories/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      onMemoriesChange(memories.filter((m) => m.id !== id));
-    }
+    onMemoriesChange(memories.filter((m) => m.id !== id));
   }
 
   return (

@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -23,7 +22,9 @@ import {
 import { RoleplayText } from "./RoleplayText";
 
 interface CharacterProfileViewProps {
-  characterId: string;
+  character: SerializedCharacter | null;
+  memories: SerializedMemory[];
+  gallery: SerializedGeneratedImage[];
   wallpapers: SerializedWallpaper[];
   characterChats: SerializedChat[];
   onBack: () => void;
@@ -36,7 +37,9 @@ interface CharacterProfileViewProps {
 }
 
 export function CharacterProfileView({
-  characterId,
+  character,
+  memories,
+  gallery,
   wallpapers,
   characterChats,
   onBack,
@@ -47,37 +50,6 @@ export function CharacterProfileView({
   onDeleteCharacter,
   onInspectImage,
 }: CharacterProfileViewProps) {
-  const [character, setCharacter] = useState<SerializedCharacter | null>(null);
-  const [memories, setMemories] = useState<SerializedMemory[]>([]);
-  const [gallery, setGallery] = useState<SerializedGeneratedImage[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    fetch(`/api/characters/${characterId}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (!active) return;
-        setCharacter(data.character || null);
-        setMemories(data.memories || []);
-        setGallery(data.gallery || []);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [characterId]);
-
-  if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center text-sm text-[#9a91a4]">
-        Loading character dossier...
-      </div>
-    );
-  }
-
   if (!character) {
     return (
       <div className="p-8 text-center">

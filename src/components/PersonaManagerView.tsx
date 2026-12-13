@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Crown, Pencil, Plus, Trash2, Upload, User, X } from "lucide-react";
+import { fileToDataUrl, generateId } from "@/lib/client/store";
 import { SerializedPersona } from "@/lib/types";
 
 interface PersonaManagerViewProps {
@@ -43,11 +44,8 @@ export function PersonaManagerView({
   async function handleAvatarUpload(file: File) {
     setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: form });
-      const data = await res.json();
-      if (res.ok && data.url) setAvatarUrl(data.url);
+      const url = await fileToDataUrl(file, 512);
+      setAvatarUrl(url);
     } finally {
       setUploading(false);
     }
@@ -58,46 +56,53 @@ export function PersonaManagerView({
     if (!name.trim()) return;
     setSaving(true);
     try {
-      const url = editingId ? `/api/personas/${editingId}` : "/api/personas";
-      const method = editingId ? "PATCH" : "POST";
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const now = new Date().toISOString();
+      const baseList = isDefault
+        ? personas.map((p) => ({ ...p, isDefault: false }))
+        : [...personas];
+
+      if (editingId) {
+        onPersonasChange(
+          baseList.map((p) =>
+            p.id === editingId
+              ? {
+                  ...p,
+                  name: name.trim(),
+                  title: title.trim(),
+                  bio: bio.trim(),
+                  avatarUrl,
+                  isDefault,
+                  updatedAt: now,
+                }
+              : p
+          )
+        );
+      } else {
+        const created: SerializedPersona = {
+          id: generateId("persona"),
           name: name.trim(),
           title: title.trim(),
           bio: bio.trim(),
           avatarUrl,
-          isDefault,
-        }),
-      });
-      if (res.ok) {
-        const refreshed = await fetch("/api/personas").then((r) => r.json());
-        onPersonasChange(refreshed.personas || personas);
-        resetForm();
+          isDefault: isDefault || baseList.length === 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        onPersonasChange([created, ...baseList]);
       }
+      resetForm();
     } finally {
       setSaving(false);
     }
   }
 
   async function handleSetDefault(id: string) {
-    const res = await fetch(`/api/personas/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isDefault: true }),
-    });
-    if (res.ok) {
-      onPersonasChange(personas.map((p) => ({ ...p, isDefault: p.id === id })));
-    }
+    onPersonasChange(personas.map((p) => ({ ...p, isDefault: p.id === id })));
   }
 
   async function handleDelete(id: string) {
-    const res = await fetch(`/api/personas/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      onPersonasChange(personas.filter((p) => p.id !== id));
-      if (editingId === id) resetForm();
-    }
+    onPersonasChange(personas.filter((p) => p.id !== id));
+    if (editingId === id) resetForm();
   }
 
   return (

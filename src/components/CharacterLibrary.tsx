@@ -157,14 +157,25 @@ export function CharacterLibrary({
 
       {/* Illustrated Portrait Character Grid */}
       {filtered.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-[#121017]/60 py-16 text-center">
-          <Sparkles className="h-8 w-8 text-[#c5a059]/60" />
-          <p className="mt-3 text-sm font-medium text-[#ece7df]">
-            No characters match your filter
+        <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-[#12121a]/70 px-6 py-16 text-center">
+          <Sparkles className="h-9 w-9 text-[#d4af63]" />
+          <p className="mt-3 text-base font-semibold text-white">
+            {characters.length === 0
+              ? "Your workspace is clean and ready"
+              : "No characters match your search"}
           </p>
-          <p className="mt-1 text-xs text-[#9a91a4]">
-            Clear your search or forge a new dark fantasy archetype.
+          <p className="mt-1 max-w-md text-sm text-[#a5a1b0]">
+            {characters.length === 0
+              ? "Create your first realistic character to start chatting live with Gemini AI."
+              : "Clear your search or create a new character."}
           </p>
+          <button
+            onClick={onCreateCharacter}
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#b82235] px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-[#b82235]/25 transition hover:bg-[#cf283d]"
+          >
+            <Plus className="h-4 w-4" />
+            Create Your First Character
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 pb-20 sm:grid-cols-2 lg:grid-cols-3">

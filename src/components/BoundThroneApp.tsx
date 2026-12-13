@@ -15,6 +15,15 @@ import {
   X,
 } from "lucide-react";
 import {
+  ClientAIConfig,
+  WorkspaceState,
+  createChatRecord,
+  createEmptyWorkspace,
+  generateId,
+  loadWorkspace,
+  saveWorkspace,
+} from "@/lib/client/store";
+import {
   SerializedCharacter,
   SerializedChat,
   SerializedGeneratedImage,
@@ -37,178 +46,202 @@ import { WallpaperManagerView } from "./WallpaperManagerView";
 type ActiveView = "library" | "chat" | "profile" | "wallpapers" | "personas" | "settings";
 
 export function BoundThroneApp() {
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => createEmptyWorkspace());
+  const [hydrated, setHydrated] = useState(false);
+  const [hasServerGeminiKey, setHasServerGeminiKey] = useState(false);
+
   const [view, setView] = useState<ActiveView>("library");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [showInspector, setShowInspector] = useState(true);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
 
-  const [characters, setCharacters] = useState<SerializedCharacter[]>([]);
-  const [chats, setChats] = useState<SerializedChat[]>([]);
-  const [personas, setPersonas] = useState<SerializedPersona[]>([]);
-  const [wallpapers, setWallpapers] = useState<SerializedWallpaper[]>([]);
-
-  const [activeChat, setActiveChat] = useState<SerializedChat | null>(null);
-  const [activeMemories, setActiveMemories] = useState<SerializedMemory[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [profileCharacterId, setProfileCharacterId] = useState<string | null>(null);
-
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<SerializedCharacter | null>(null);
   const [lightboxImage, setLightboxImage] = useState<SerializedGeneratedImage | null>(null);
-  const [liveConnected, setLiveConnected] = useState(false);
-  const [activeLlmProvider, setActiveLlmProvider] = useState<string>("mock");
-  const [loading, setLoading] = useState(true);
 
-  const refreshAll = useCallback(async () => {
-    try {
-      const [charsRes, chatsRes, personasRes, wpRes, cfgRes] = await Promise.all([
-        fetch("/api/characters").then((r) => r.json()),
-        fetch("/api/chats").then((r) => r.json()),
-        fetch("/api/personas").then((r) => r.json()),
-        fetch("/api/wallpapers").then((r) => r.json()),
-        fetch("/api/config").then((r) => r.json()).catch(() => ({})),
-      ]);
-      const loadedChats = (chatsRes.chats || []) as SerializedChat[];
-      setCharacters(charsRes.characters || []);
-      setChats(loadedChats);
-      setPersonas(personasRes.personas || []);
-      setWallpapers(wpRes.wallpapers || []);
-      try {
-        const lastChatId = window.localStorage.getItem("bt_last_chat_id");
-        if (lastChatId && loadedChats.some((c) => c.id === lastChatId)) {
-          const detailRes = await fetch(`/api/chats/${lastChatId}`);
-          const detailData = await detailRes.json();
-          if (detailRes.ok && detailData.chat) {
-            setActiveChat(detailData.chat);
-            setActiveMemories(detailData.memories || []);
-            setView("chat");
-          }
-        }
-      } catch {}
-      if (cfgRes?.config?.llmProvider) {
-        setActiveLlmProvider(
-          cfgRes.config.llmProvider === "gemini" && cfgRes.config.hasGeminiApiKey
-            ? "gemini"
-            : cfgRes.config.llmProvider === "openai-compatible"
-            ? "openai-compatible"
-            : "mock"
-        );
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const updateWorkspace = useCallback(
+    (updater: (prev: WorkspaceState) => WorkspaceState) => {
+      setWorkspace((prev) => {
+        const next = updater(prev);
+        void saveWorkspace(next);
+        return next;
+      });
+    },
+    []
+  );
 
   useEffect(() => {
-    refreshAll();
-    const es = new EventSource("/api/events");
-    es.addEventListener("connected", () => setLiveConnected(true));
-    es.addEventListener("chat_updated", () => {
-      fetch("/api/chats")
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.chats) setChats(d.chats);
-        })
-        .catch(() => {});
-    });
-    es.addEventListener("wallpaper_updated", () => {
-      fetch("/api/wallpapers")
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.wallpapers) setWallpapers(d.wallpapers);
-        })
-        .catch(() => {});
-    });
-    es.addEventListener("config_updated", () => {
-      fetch("/api/config")
-        .then((r) => r.json())
-        .then((d) => {
-          if (d?.config) {
-            setActiveLlmProvider(
-              d.config.llmProvider === "gemini" && d.config.hasGeminiApiKey
-                ? "gemini"
-                : d.config.llmProvider === "openai-compatible"
-                ? "openai-compatible"
-                : "mock"
-            );
-          }
-        })
-        .catch(() => {});
-    });
-    es.onerror = () => setLiveConnected(false);
-    return () => es.close();
-  }, [refreshAll]);
+    let active = true;
+    const init = async () => {
+      const [loaded, envRes] = await Promise.all([
+        loadWorkspace(),
+        fetch("/api/ai/env-status")
+          .then((r) => r.json())
+          .catch(() => ({ hasServerGeminiKey: false })),
+      ]);
+      if (!active) return;
+      setWorkspace(loaded);
+      setHasServerGeminiKey(Boolean(envRes?.hasServerGeminiKey));
+      setHydrated(true);
 
-  async function openChat(chatId: string) {
-    const res = await fetch(`/api/chats/${chatId}`);
-    const data = await res.json();
-    if (res.ok && data.chat) {
-      setActiveChat(data.chat);
-      setActiveMemories(data.memories || []);
-      setView("chat");
-      setMobileHistoryOpen(false);
       try {
-        window.localStorage.setItem("bt_last_chat_id", chatId);
+        const lastChatId = window.localStorage.getItem("bt_last_chat_id");
+        if (lastChatId && loaded.chats.some((c) => c.id === lastChatId)) {
+          setActiveChatId(lastChatId);
+          setView("chat");
+        }
+      } catch {}
+    };
+    void init();
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+      bc = new BroadcastChannel("bound-throne-sync");
+      bc.onmessage = () => {
+        loadWorkspace().then((fresh) => {
+          if (active) setWorkspace(fresh);
+        });
+      };
+    }
+
+    return () => {
+      active = false;
+      bc?.close();
+    };
+  }, []);
+
+  function openChat(chatId: string) {
+    setActiveChatId(chatId);
+    setView("chat");
+    setMobileHistoryOpen(false);
+    try {
+      window.localStorage.setItem("bt_last_chat_id", chatId);
+    } catch {}
+  }
+
+  function handleContinueOrStartChat(characterId: string) {
+    const existing = workspace.chats.find((c) => c.characterId === characterId);
+    if (existing) {
+      openChat(existing.id);
+      return;
+    }
+    handleCreateNewChat(characterId);
+  }
+
+  function handleCreateNewChat(characterId: string) {
+    const character = workspace.characters.find((c) => c.id === characterId);
+    if (!character) return;
+    const defaultPersona =
+      workspace.personas.find((p) => p.isDefault) || workspace.personas[0] || null;
+    const newChat = createChatRecord(character, defaultPersona, workspace.wallpapers);
+    updateWorkspace((prev) => ({
+      ...prev,
+      chats: [newChat, ...prev.chats],
+    }));
+    openChat(newChat.id);
+  }
+
+  function handleDeleteChat(chatId: string) {
+    updateWorkspace((prev) => ({
+      ...prev,
+      chats: prev.chats.filter((c) => c.id !== chatId),
+    }));
+    if (activeChatId === chatId) {
+      setActiveChatId(null);
+      setView("library");
+      try {
+        window.localStorage.removeItem("bt_last_chat_id");
       } catch {}
     }
   }
 
-  // Continue latest existing chat with this character (Character.ai default behavior)
-  async function handleContinueOrStartChat(characterId: string) {
-    const existing = chats.find((c) => c.characterId === characterId);
-    if (existing) {
-      await openChat(existing.id);
-      return;
-    }
-    await handleCreateNewChat(characterId);
-  }
-
-  // Explicitly create a brand-new chat thread
-  async function handleCreateNewChat(characterId: string) {
-    const res = await fetch("/api/chats", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ characterId }),
+  function handleSaveCharacter(saved: SerializedCharacter) {
+    updateWorkspace((prev) => {
+      const exists = prev.characters.some((c) => c.id === saved.id);
+      return {
+        ...prev,
+        characters: exists
+          ? prev.characters.map((c) => (c.id === saved.id ? saved : c))
+          : [saved, ...prev.characters],
+      };
     });
-    const data = await res.json();
-    if (res.ok && data.chat) {
-      setChats((prev) => [data.chat, ...prev]);
-      await openChat(data.chat.id);
-    }
+    setStudioOpen(false);
+    setEditingCharacter(null);
   }
 
-  async function handleDeleteChat(chatId: string) {
-    const res = await fetch(`/api/chats/${chatId}`, { method: "DELETE" });
-    if (res.ok) {
-      setChats((prev) => prev.filter((c) => c.id !== chatId));
-      if (activeChat?.id === chatId) {
-        setActiveChat(null);
-        setView("library");
-        try {
-          window.localStorage.removeItem("bt_last_chat_id");
-        } catch {}
+  function handleForkCharacter(characterId: string) {
+    const source = workspace.characters.find((c) => c.id === characterId);
+    if (!source) return;
+    const now = new Date().toISOString();
+    const forkId = generateId("char");
+    const forked: SerializedCharacter = {
+      ...source,
+      id: forkId,
+      name: `${source.name} (Copy)`,
+      forkedFromId: source.id,
+      createdAt: now,
+      updatedAt: now,
+      visualAnchor: source.visualAnchor
+        ? { ...source.visualAnchor, id: generateId("va"), characterId: forkId }
+        : null,
+    };
+    updateWorkspace((prev) => ({
+      ...prev,
+      characters: [forked, ...prev.characters],
+    }));
+    setProfileCharacterId(forkId);
+    setView("profile");
+  }
+
+  function handleDeleteCharacter(characterId: string) {
+    updateWorkspace((prev) => ({
+      ...prev,
+      characters: prev.characters.filter((c) => c.id !== characterId),
+      chats: prev.chats.filter((c) => c.characterId !== characterId),
+      memories: prev.memories.filter((m) => m.characterId !== characterId),
+      generatedImages: prev.generatedImages.filter((g) => g.characterId !== characterId),
+    }));
+    if (activeChat?.characterId === characterId) {
+      setActiveChatId(null);
+    }
+    setView("library");
+  }
+
+  const charactersWithCounts: SerializedCharacter[] = workspace.characters.map((c) => ({
+    ...c,
+    _count: {
+      chats: workspace.chats.filter((ch) => ch.characterId === c.id).length,
+      memories: workspace.memories.filter((m) => m.characterId === c.id).length,
+      generatedImages: workspace.generatedImages.filter((g) => g.characterId === c.id).length,
+    },
+  }));
+
+  const rawActiveChat = workspace.chats.find((c) => c.id === activeChatId) || null;
+  const activeCharacter = rawActiveChat
+    ? workspace.characters.find((c) => c.id === rawActiveChat.characterId) || null
+    : null;
+
+  const activeChat: SerializedChat | null = rawActiveChat
+    ? {
+        ...rawActiveChat,
+        character: activeCharacter || undefined,
+        persona:
+          workspace.personas.find((p) => p.id === rawActiveChat.personaId) || null,
+        wallpaperOverride:
+          workspace.wallpapers.find((w) => w.id === rawActiveChat.wallpaperOverrideId) ||
+          null,
       }
-    }
-  }
+    : null;
 
-  async function handleForkCharacter(characterId: string) {
-    const res = await fetch(`/api/characters/${characterId}/fork`, { method: "POST" });
-    const data = await res.json();
-    if (res.ok && data.character) {
-      setCharacters((prev) => [data.character, ...prev]);
-      setProfileCharacterId(data.character.id);
-      setView("profile");
-    }
-  }
-
-  async function handleDeleteCharacter(characterId: string) {
-    const res = await fetch(`/api/characters/${characterId}`, { method: "DELETE" });
-    if (res.ok) {
-      setCharacters((prev) => prev.filter((c) => c.id !== characterId));
-      setChats((prev) => prev.filter((c) => c.characterId !== characterId));
-      if (activeChat?.characterId === characterId) setActiveChat(null);
-      setView("library");
-    }
-  }
+  const activeMemories = activeChat
+    ? workspace.memories.filter(
+        (m) =>
+          m.characterId === activeChat.characterId &&
+          (m.chatId === null || m.chatId === activeChat.id)
+      )
+    : [];
 
   async function handleUpdateActiveChat(patch: {
     personaId?: string | null;
@@ -216,62 +249,62 @@ export function BoundThroneApp() {
     wallpaperSettings?: WallpaperSettings;
     memorySummaryOverride?: string | null;
   }) {
-    if (!activeChat) return;
-    const res = await fetch(`/api/chats/${activeChat.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    const data = await res.json();
-    if (res.ok && data.chat) {
-      setActiveChat(data.chat);
-      setChats((prev) => prev.map((c) => (c.id === data.chat.id ? data.chat : c)));
-    }
+    if (!activeChatId) return;
+    updateWorkspace((prev) => ({
+      ...prev,
+      chats: prev.chats.map((c) =>
+        c.id === activeChatId
+          ? {
+              ...c,
+              ...patch,
+              updatedAt: new Date().toISOString(),
+            }
+          : c
+      ),
+    }));
   }
 
   async function handleUpdateCharacterTone(toneControls: ToneControls) {
-    if (!activeChat?.character) return;
-    const res = await fetch(`/api/characters/${activeChat.character.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ toneControls }),
-    });
-    const data = await res.json();
-    if (res.ok && data.character) {
-      setCharacters((prev) =>
-        prev.map((c) => (c.id === data.character.id ? data.character : c))
-      );
-      setActiveChat((prev) =>
-        prev ? { ...prev, character: data.character } : prev
-      );
-    }
+    if (!activeCharacter) return;
+    updateWorkspace((prev) => ({
+      ...prev,
+      characters: prev.characters.map((c) =>
+        c.id === activeCharacter.id
+          ? { ...c, toneControls, updatedAt: new Date().toISOString() }
+          : c
+      ),
+    }));
   }
 
   async function handleUseSceneAsWallpaper(image: SerializedGeneratedImage) {
-    const res = await fetch("/api/wallpapers", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: `Scene: ${image.scenePrompt.slice(0, 32)}`,
-        url: image.imageUrl,
-        category: "Generated Scene",
-        characterId: image.characterId,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.wallpaper) {
-      setWallpapers((prev) => [data.wallpaper, ...prev]);
-      if (activeChat) {
-        await handleUpdateActiveChat({ wallpaperOverrideId: data.wallpaper.id });
-      }
-      setLightboxImage(null);
-    }
+    const newWp: SerializedWallpaper = {
+      id: generateId("wp"),
+      name: `Scene: ${image.scenePrompt.slice(0, 32)}`,
+      url: image.imageUrl,
+      isPreset: false,
+      category: "Generated Scene",
+      defaultBlur: 3,
+      defaultDim: 52,
+      defaultVignette: 66,
+      characterId: image.characterId,
+      createdAt: new Date().toISOString(),
+    };
+    updateWorkspace((prev) => ({
+      ...prev,
+      wallpapers: [newWp, ...prev.wallpapers],
+      chats: activeChatId
+        ? prev.chats.map((c) =>
+            c.id === activeChatId ? { ...c, wallpaperOverrideId: newWp.id } : c
+          )
+        : prev.chats,
+    }));
+    setLightboxImage(null);
   }
 
-  const activeCharacter =
-    activeChat?.character ||
-    characters.find((c) => c.id === activeChat?.characterId) ||
-    null;
+  const isLiveReady =
+    workspace.aiConfig.provider === "openai-compatible"
+      ? Boolean(workspace.aiConfig.llmBaseUrl.trim())
+      : Boolean(workspace.aiConfig.geminiApiKey.trim() || hasServerGeminiKey);
 
   const navItems: { id: ActiveView; label: string; icon: typeof Compass }[] = [
     { id: "library", label: "My Characters", icon: Compass },
@@ -280,42 +313,48 @@ export function BoundThroneApp() {
     { id: "settings", label: "Admin & Stats", icon: Settings },
   ];
 
+  const profileChar = profileCharacterId
+    ? charactersWithCounts.find((c) => c.id === profileCharacterId) || null
+    : null;
+
   return (
-    <div className="flex h-dvh w-screen overflow-hidden bg-[#09080c] text-[#ece7df]">
-      {/* Desktop Collapsible Left Sidebar */}
+    <div className="flex h-dvh w-screen overflow-hidden bg-[#0a0a0e] text-[#f2f0ed]">
+      {/* Desktop Left Sidebar */}
       <aside
-        className={`hidden h-full shrink-0 flex-col border-r border-white/10 bg-[#0f0d14] transition-all duration-200 md:flex ${
+        className={`hidden h-full shrink-0 flex-col border-r border-white/10 bg-[#0f0f16] transition-all duration-200 md:flex ${
           sidebarCollapsed ? "w-[68px]" : "w-[272px]"
         }`}
       >
-        {/* Brand Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-3.5">
           {!sidebarCollapsed && (
             <button
-              onClick={() => setView("library")}
+              onClick={() => {
+                setView("library");
+                try {
+                  window.localStorage.removeItem("bt_last_chat_id");
+                } catch {}
+              }}
               className="flex items-center gap-2 text-left"
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#9e1b2a] to-[#560c16] text-[#f3dfb8] shadow-md shadow-[#9e1b2a]/30">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#b82235] to-[#630d19] text-[#f3dfb8] shadow-md">
                 <Flame className="h-4 w-4" />
               </div>
               <div>
-                <p className="font-display text-base font-bold text-white">
-                  Bound Throne
-                </p>
+                <p className="font-display text-base font-bold text-white">Bound Throne</p>
                 <p className="flex items-center gap-1.5 text-xs text-[#a5a1b0]">
                   <span
                     className={`inline-block h-2 w-2 rounded-full ${
-                      liveConnected ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                      isLiveReady ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
                     }`}
                   />
-                  {liveConnected ? "Real-Time Live" : "Connecting..."}
+                  {isLiveReady ? "Gemini Live" : "Add API Key"}
                 </p>
               </div>
             </button>
           )}
           <button
             onClick={() => setSidebarCollapsed((v) => !v)}
-            className="rounded-lg p-1.5 text-[#9a91a4] hover:bg-white/10 hover:text-white"
+            className="rounded-lg p-1.5 text-[#a5a1b0] hover:bg-white/10 hover:text-white"
             aria-label="Toggle sidebar"
           >
             {sidebarCollapsed ? (
@@ -326,7 +365,6 @@ export function BoundThroneApp() {
           </button>
         </div>
 
-        {/* Create Character CTA */}
         <div className="p-3">
           <button
             onClick={() => {
@@ -343,7 +381,6 @@ export function BoundThroneApp() {
           </button>
         </div>
 
-        {/* Primary Nav */}
         <nav className="space-y-1 px-2.5">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -371,33 +408,33 @@ export function BoundThroneApp() {
           })}
         </nav>
 
-        {/* Recent Chats */}
         {!sidebarCollapsed && (
           <div className="mt-4 flex flex-1 flex-col overflow-hidden border-t border-white/10 pt-3">
             <p className="px-4 pb-2 text-xs font-semibold uppercase tracking-wider text-[#827d8f]">
               Recent Chats
             </p>
             <div className="flex-1 space-y-1 overflow-y-auto px-2.5 pb-4">
-              {chats.length === 0 ? (
-                <p className="px-2 py-3 text-xs text-[#756d80]">No recent chats yet.</p>
+              {workspace.chats.length === 0 ? (
+                <p className="px-2 py-3 text-xs text-[#756d80]">No chats yet.</p>
               ) : (
-                chats.map((c) => {
-                  const isCurrent = view === "chat" && activeChat?.id === c.id;
+                workspace.chats.map((c) => {
+                  const char = workspace.characters.find((x) => x.id === c.characterId);
+                  const isCurrent = view === "chat" && activeChatId === c.id;
                   return (
                     <div
                       key={c.id}
                       onClick={() => openChat(c.id)}
                       className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition ${
                         isCurrent
-                          ? "border border-[#c5a059]/30 bg-[#1c1726] text-[#ece7df]"
-                          : "border border-transparent text-[#b7afbf] hover:bg-white/5 hover:text-white"
+                          ? "border border-[#d4af63]/35 bg-[#1c1c28] text-white"
+                          : "border border-transparent text-[#c2becc] hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <MessageSquare className="h-4 w-4 shrink-0 text-[#d4af63]" />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">
-                            {c.character?.name || "Character"}
+                            {char?.name || "Character"}
                           </p>
                           <p className="truncate text-xs text-[#8a8596]">{c.title}</p>
                         </div>
@@ -407,10 +444,10 @@ export function BoundThroneApp() {
                           e.stopPropagation();
                           handleDeleteChat(c.id);
                         }}
-                        className="hidden rounded p-1 text-[#9a91a4] hover:text-[#e38b96] group-hover:block"
+                        className="hidden rounded p-1 text-[#a5a1b0] hover:text-[#f2b5bd] group-hover:block"
                         title="Delete chat"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   );
@@ -423,13 +460,13 @@ export function BoundThroneApp() {
 
       {/* Main Central Workspace */}
       <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {loading ? (
-          <div className="flex h-full items-center justify-center text-sm text-[#9a91a4]">
-            Awakening Bound Throne...
+        {!hydrated ? (
+          <div className="flex h-full items-center justify-center text-sm text-[#a5a1b0]">
+            Loading workspace...
           </div>
         ) : view === "library" ? (
           <CharacterLibrary
-            characters={characters}
+            characters={charactersWithCounts}
             onStartChat={handleContinueOrStartChat}
             onViewProfile={(id) => {
               setProfileCharacterId(id);
@@ -445,12 +482,18 @@ export function BoundThroneApp() {
               setStudioOpen(true);
             }}
           />
-        ) : view === "profile" && profileCharacterId ? (
+        ) : view === "profile" && profileChar ? (
           <CharacterProfileView
-            key={profileCharacterId}
-            characterId={profileCharacterId}
-            wallpapers={wallpapers}
-            characterChats={chats.filter((c) => c.characterId === profileCharacterId)}
+            key={profileChar.id}
+            character={profileChar}
+            memories={workspace.memories.filter((m) => m.characterId === profileChar.id)}
+            gallery={workspace.generatedImages.filter(
+              (g) => g.characterId === profileChar.id
+            )}
+            wallpapers={workspace.wallpapers}
+            characterChats={workspace.chats.filter(
+              (c) => c.characterId === profileChar.id
+            )}
             onBack={() => setView("library")}
             onStartChat={handleCreateNewChat}
             onResumeChat={openChat}
@@ -469,7 +512,10 @@ export function BoundThroneApp() {
                 key={activeChat.id}
                 chat={activeChat}
                 character={activeCharacter}
-                wallpapers={wallpapers}
+                memories={activeMemories}
+                wallpapers={workspace.wallpapers}
+                aiConfig={workspace.aiConfig}
+                hasServerGeminiKey={hasServerGeminiKey}
                 showInspector={showInspector}
                 onToggleInspector={() => setShowInspector((v) => !v)}
                 onOpenMobileHistory={() => setMobileHistoryOpen(true)}
@@ -478,41 +524,72 @@ export function BoundThroneApp() {
                   setView("profile");
                 }}
                 onChatUpdated={(updated) => {
-                  setActiveChat(updated);
-                  setChats((prev) =>
-                    prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
-                  );
+                  updateWorkspace((prev) => ({
+                    ...prev,
+                    chats: prev.chats.map((c) => (c.id === updated.id ? updated : c)),
+                  }));
                 }}
                 onBranchCreated={(branched) => {
-                  setChats((prev) => [branched, ...prev]);
-                  setActiveChat(branched);
+                  updateWorkspace((prev) => ({
+                    ...prev,
+                    chats: [branched, ...prev.chats],
+                  }));
+                  openChat(branched.id);
+                }}
+                onPinMemory={(content, orderIndex) => {
+                  const mem: SerializedMemory = {
+                    id: generateId("mem"),
+                    characterId: activeCharacter.id,
+                    chatId: activeChat.id,
+                    title: `Pinned Turn #${orderIndex + 1}`,
+                    content: content.slice(0, 600),
+                    category: "pinned",
+                    keywords: [],
+                    isActive: true,
+                    createdAt: new Date().toISOString(),
+                  };
+                  updateWorkspace((prev) => ({
+                    ...prev,
+                    memories: [mem, ...prev.memories],
+                  }));
+                }}
+                onSceneGenerated={(img) => {
+                  updateWorkspace((prev) => ({
+                    ...prev,
+                    generatedImages: [img, ...prev.generatedImages],
+                  }));
                 }}
                 onInspectImage={setLightboxImage}
                 onUseSceneAsWallpaper={handleUseSceneAsWallpaper}
-                activeLlmProvider={activeLlmProvider}
                 onOpenAiSetup={() => setView("settings")}
                 onStartNewChat={() => handleCreateNewChat(activeCharacter.id)}
               />
             </div>
 
-            {/* Desktop Optional Right Inspector */}
             {showInspector && (
               <div className="hidden h-full w-[320px] shrink-0 lg:block">
                 <RightInspectorPanel
                   chat={activeChat}
                   character={activeCharacter}
                   memories={activeMemories}
-                  wallpapers={wallpapers}
-                  personas={personas}
+                  wallpapers={workspace.wallpapers}
+                  personas={workspace.personas}
+                  aiConfig={workspace.aiConfig}
                   onClose={() => setShowInspector(false)}
                   onUpdateChat={handleUpdateActiveChat}
                   onUpdateCharacterTone={handleUpdateCharacterTone}
-                  onMemoriesChange={setActiveMemories}
+                  onMemoriesChange={(nextCharMemories) => {
+                    updateWorkspace((prev) => {
+                      const others = prev.memories.filter(
+                        (m) => m.characterId !== activeCharacter.id
+                      );
+                      return { ...prev, memories: [...nextCharMemories, ...others] };
+                    });
+                  }}
                 />
               </div>
             )}
 
-            {/* Mobile/Tablet Inspector Slide-Over */}
             {showInspector && (
               <div
                 className="fixed inset-0 z-40 flex justify-end bg-black/70 backdrop-blur-sm lg:hidden"
@@ -526,12 +603,20 @@ export function BoundThroneApp() {
                     chat={activeChat}
                     character={activeCharacter}
                     memories={activeMemories}
-                    wallpapers={wallpapers}
-                    personas={personas}
+                    wallpapers={workspace.wallpapers}
+                    personas={workspace.personas}
+                    aiConfig={workspace.aiConfig}
                     onClose={() => setShowInspector(false)}
                     onUpdateChat={handleUpdateActiveChat}
                     onUpdateCharacterTone={handleUpdateCharacterTone}
-                    onMemoriesChange={setActiveMemories}
+                    onMemoriesChange={(nextCharMemories) => {
+                      updateWorkspace((prev) => {
+                        const others = prev.memories.filter(
+                          (m) => m.characterId !== activeCharacter.id
+                        );
+                        return { ...prev, memories: [...nextCharMemories, ...others] };
+                      });
+                    }}
                   />
                 </div>
               </div>
@@ -539,30 +624,64 @@ export function BoundThroneApp() {
           </div>
         ) : view === "wallpapers" ? (
           <WallpaperManagerView
-            wallpapers={wallpapers}
-            characters={characters}
-            onWallpapersChange={setWallpapers}
+            wallpapers={workspace.wallpapers}
+            characters={workspace.characters}
+            aiConfig={workspace.aiConfig}
+            onWallpapersChange={(wallpapers) =>
+              updateWorkspace((prev) => ({ ...prev, wallpapers }))
+            }
             onAssignToCharacter={async (characterId, wallpaperId) => {
-              const res = await fetch(`/api/characters/${characterId}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ defaultWallpaperId: wallpaperId }),
-              });
-              const data = await res.json();
-              if (res.ok && data.character) {
-                setCharacters((prev) =>
-                  prev.map((c) => (c.id === data.character.id ? data.character : c))
-                );
-              }
+              updateWorkspace((prev) => ({
+                ...prev,
+                characters: prev.characters.map((c) =>
+                  c.id === characterId ? { ...c, defaultWallpaperId: wallpaperId } : c
+                ),
+              }));
             }}
           />
         ) : view === "personas" ? (
           <PersonaManagerView
-            personas={personas}
-            onPersonasChange={setPersonas}
+            personas={workspace.personas}
+            onPersonasChange={(personas: SerializedPersona[]) =>
+              updateWorkspace((prev) => ({ ...prev, personas }))
+            }
           />
         ) : (
-          <SettingsView onDataImported={refreshAll} />
+          <SettingsView
+            workspace={workspace}
+            hasServerGeminiKey={hasServerGeminiKey}
+            onUpdateAiConfig={(aiConfig: ClientAIConfig) =>
+              updateWorkspace((prev) => ({ ...prev, aiConfig }))
+            }
+            onImportWorkspace={(imported) => {
+              updateWorkspace((prev) => ({
+                ...prev,
+                characters: Array.isArray(imported.characters)
+                  ? [...imported.characters, ...prev.characters]
+                  : prev.characters,
+                chats: Array.isArray(imported.chats)
+                  ? [...imported.chats, ...prev.chats]
+                  : prev.chats,
+                personas: Array.isArray(imported.personas)
+                  ? [...imported.personas, ...prev.personas]
+                  : prev.personas,
+                memories: Array.isArray(imported.memories)
+                  ? [...imported.memories, ...prev.memories]
+                  : prev.memories,
+              }));
+            }}
+            onResetWorkspace={() => {
+              const fresh = createEmptyWorkspace();
+              fresh.aiConfig = workspace.aiConfig;
+              setActiveChatId(null);
+              setProfileCharacterId(null);
+              try {
+                window.localStorage.removeItem("bt_last_chat_id");
+              } catch {}
+              setWorkspace(fresh);
+              void saveWorkspace(fresh);
+            }}
+          />
         )}
       </main>
 
@@ -573,56 +692,57 @@ export function BoundThroneApp() {
           onClick={() => setMobileHistoryOpen(false)}
         >
           <div
-            className="flex h-full w-[82vw] max-w-[300px] flex-col border-r border-white/10 bg-[#100e15]"
+            className="flex h-full w-[82vw] max-w-[300px] flex-col border-r border-white/10 bg-[#101018]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
               <div className="flex items-center gap-2">
-                <Flame className="h-4 w-4 text-[#c4283d]" />
+                <Flame className="h-4 w-4 text-[#d62d44]" />
                 <span className="font-display text-sm font-semibold">Recent Chats</span>
               </div>
               <button
                 onClick={() => setMobileHistoryOpen(false)}
-                className="rounded-lg p-1 text-[#9a91a4]"
+                className="rounded-lg p-1 text-[#a5a1b0]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
-              {chats.length === 0 ? (
-                <p className="p-2 text-xs text-[#756d80]">No recent chats yet.</p>
+              {workspace.chats.length === 0 ? (
+                <p className="p-2 text-xs text-[#756d80]">No chats yet.</p>
               ) : (
-                chats.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => openChat(c.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs ${
-                      activeChat?.id === c.id
-                        ? "border border-[#c5a059]/35 bg-[#1c1726] text-white"
-                        : "bg-white/5 text-[#c8c0d0]"
-                    }`}
-                  >
-                    <MessageSquare className="h-4 w-4 shrink-0 text-[#c5a059]" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">
-                        {c.character?.name || "Character"}
-                      </p>
-                      <p className="truncate text-[10px] text-[#9a91a4]">{c.title}</p>
-                    </div>
-                  </button>
-                ))
+                workspace.chats.map((c) => {
+                  const char = workspace.characters.find((x) => x.id === c.characterId);
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => openChat(c.id)}
+                      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs ${
+                        activeChatId === c.id
+                          ? "border border-[#d4af63]/35 bg-[#1c1c28] text-white"
+                          : "bg-white/5 text-[#d5d2de]"
+                      }`}
+                    >
+                      <MessageSquare className="h-4 w-4 shrink-0 text-[#d4af63]" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{char?.name || "Character"}</p>
+                        <p className="truncate text-[11px] text-[#a5a1b0]">{c.title}</p>
+                      </div>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-white/10 bg-[#0e0c14]/95 px-2 py-2 backdrop-blur-lg md:hidden">
+      {/* Mobile Bottom Nav */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-white/10 bg-[#0e0e16]/95 px-2 py-2 backdrop-blur-lg md:hidden">
         <button
           onClick={() => setView("library")}
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            view === "library" || view === "profile" ? "text-[#e6c989]" : "text-[#9a91a4]"
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${
+            view === "library" || view === "profile" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
           }`}
         >
           <Compass className="h-5 w-5" />
@@ -633,8 +753,8 @@ export function BoundThroneApp() {
             if (activeChat) setView("chat");
             else setMobileHistoryOpen(true);
           }}
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            view === "chat" ? "text-[#e6c989]" : "text-[#9a91a4]"
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${
+            view === "chat" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
           }`}
         >
           <MessageSquare className="h-5 w-5" />
@@ -642,8 +762,8 @@ export function BoundThroneApp() {
         </button>
         <button
           onClick={() => setView("wallpapers")}
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            view === "wallpapers" ? "text-[#e6c989]" : "text-[#9a91a4]"
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${
+            view === "wallpapers" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
           }`}
         >
           <ImageIcon className="h-5 w-5" />
@@ -651,17 +771,17 @@ export function BoundThroneApp() {
         </button>
         <button
           onClick={() => setView("personas")}
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            view === "personas" ? "text-[#e6c989]" : "text-[#9a91a4]"
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${
+            view === "personas" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
           }`}
         >
           <User className="h-5 w-5" />
-          <span>Persona</span>
+          <span>Profile</span>
         </button>
         <button
           onClick={() => setView("settings")}
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            view === "settings" ? "text-[#e6c989]" : "text-[#9a91a4]"
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${
+            view === "settings" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
           }`}
         >
           <Settings className="h-5 w-5" />
@@ -669,32 +789,20 @@ export function BoundThroneApp() {
         </button>
       </nav>
 
-      {/* Character Studio CRUD Modal */}
+      {/* Character Studio Modal */}
       {studioOpen && (
         <CharacterStudioModal
           character={editingCharacter}
-          wallpapers={wallpapers}
+          wallpapers={workspace.wallpapers}
           onClose={() => {
             setStudioOpen(false);
             setEditingCharacter(null);
           }}
-          onSaved={(saved) => {
-            setCharacters((prev) => {
-              const exists = prev.some((c) => c.id === saved.id);
-              return exists
-                ? prev.map((c) => (c.id === saved.id ? saved : c))
-                : [saved, ...prev];
-            });
-            if (activeChat?.characterId === saved.id) {
-              setActiveChat((prev) => (prev ? { ...prev, character: saved } : prev));
-            }
-            setStudioOpen(false);
-            setEditingCharacter(null);
-          }}
+          onSaved={handleSaveCharacter}
         />
       )}
 
-      {/* Scene Image Lightbox */}
+      {/* Scene Lightbox */}
       <ImageLightbox
         image={lightboxImage}
         onClose={() => setLightboxImage(null)}
@@ -703,4 +811,3 @@ export function BoundThroneApp() {
     </div>
   );
 }
-

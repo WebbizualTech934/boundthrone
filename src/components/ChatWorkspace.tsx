@@ -12,6 +12,7 @@ import {
   FastForward,
   GitBranch,
   Image as ImageIcon,
+  KeyRound,
   Menu,
   PanelRight,
   Pencil,
@@ -30,10 +31,14 @@ import {
   X,
 } from "lucide-react";
 import { loadDraft, saveDraft } from "@/lib/client/indexeddb";
+import { ClientAIConfig, generateId } from "@/lib/client/store";
+import { composeRoleplayPrompt } from "@/lib/prompt/composer";
 import {
+  MessageAlternative,
   SerializedCharacter,
   SerializedChat,
   SerializedGeneratedImage,
+  SerializedMemory,
   SerializedMessage,
   SerializedWallpaper,
   extractScenePrompts,
@@ -43,22 +48,26 @@ import { RoleplayText } from "./RoleplayText";
 interface ChatWorkspaceProps {
   chat: SerializedChat;
   character: SerializedCharacter;
+  memories: SerializedMemory[];
   wallpapers: SerializedWallpaper[];
+  aiConfig: ClientAIConfig;
+  hasServerGeminiKey: boolean;
   showInspector: boolean;
   onToggleInspector: () => void;
   onOpenMobileHistory: () => void;
   onViewProfile: (characterId: string) => void;
   onChatUpdated: (chat: SerializedChat) => void;
   onBranchCreated: (chat: SerializedChat) => void;
+  onPinMemory: (content: string, orderIndex: number) => void;
+  onSceneGenerated: (image: SerializedGeneratedImage) => void;
   onInspectImage: (image: SerializedGeneratedImage) => void;
   onUseSceneAsWallpaper?: (image: SerializedGeneratedImage) => Promise<void>;
-  activeLlmProvider?: string;
-  onOpenAiSetup?: () => void;
-  onStartNewChat?: () => void;
+  onOpenAiSetup: () => void;
+  onStartNewChat: () => void;
 }
 
 interface BannerState {
-  type: "rate_limit" | "refusal" | "error";
+  type: "rate_limit" | "refusal" | "error" | "missing_key";
   title: string;
   message: string;
   suggestion?: string;
@@ -67,16 +76,20 @@ interface BannerState {
 export function ChatWorkspace({
   chat,
   character,
+  memories,
   wallpapers,
+  aiConfig,
+  hasServerGeminiKey,
   showInspector,
   onToggleInspector,
   onOpenMobileHistory,
   onViewProfile,
   onChatUpdated,
   onBranchCreated,
+  onPinMemory,
+  onSceneGenerated,
   onInspectImage,
   onUseSceneAsWallpaper,
-  activeLlmProvider,
   onOpenAiSetup,
   onStartNewChat,
 }: ChatWorkspaceProps) {
@@ -88,18 +101,87 @@ export function ChatWorkspace({
   const [banner, setBanner] = useState<BannerState | null>(null);
   const [wallpaperPreviewMode, setWallpaperPreviewMode] = useState(false);
 
-  // Inline chat title editing
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(chat.title);
 
-  // Inline message editing
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Scene generation loading state per message
   const [generatingSceneFor, setGeneratingSceneFor] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const touchStartX = useRef<number | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const messagesRef = useRef<SerializedMessage[]>(chat.messages || []);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    let active = true;
+    loadDraft(chat.id).then((saved) => {
+      if (active) setInput(saved);
+    });
+    return () => {
+      active = false;
+    };
+  }, [chat.id]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length, streamingText]);
+
+  const isAiReady =
+    aiConfig.provider === "openai-compatible"
+      ? Boolean(aiConfig.llmBaseUrl.trim())
+      : Boolean(aiConfig.geminiApiKey.trim() || hasServerGeminiKey);
+
+  const activeWallpaper = useMemo(() => {
+    if (chat.wallpaperOverride) return chat.wallpaperOverride;
+    if (chat.wallpaperOverrideId) {
+      const found = wallpapers.find((w) => w.id === chat.wallpaperOverrideId);
+      if (found) return found;
+    }
+    if (character.defaultWallpaperId) {
+      return wallpapers.find((w) => w.id === character.defaultWallpaperId) || null;
+    }
+    return null;
+  }, [chat.wallpaperOverride, chat.wallpaperOverrideId, character.defaultWallpaperId, wallpapers]);
+
+  function commitMessages(next: SerializedMessage[], titleOverride?: string) {
+    messagesRef.current = next;
+    setMessages(next);
+    onChatUpdated({
+      ...chat,
+      title: titleOverride ?? chat.title,
+      messages: next,
+      updatedAt: new Date().toISOString(),
+      _count: { messages: next.length },
+    });
+  }
+
+  function handleDraftChange(val: string) {
+    setInput(val);
+    saveDraft(chat.id, val);
+  }
+
+  function handleSaveTitle() {
+    const trimmed = titleDraft.trim();
+    setEditingTitle(false);
+    if (!trimmed || trimmed === chat.title) {
+      setTitleDraft(chat.title);
+      return;
+    }
+    commitMessages(messagesRef.current, trimmed);
+  }
+
+  function handleStopStream() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }
 
   function handleSpeak(msgId: string, text: string) {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -118,97 +200,119 @@ export function ChatWorkspace({
     window.speechSynthesis.speak(utter);
   }
 
-  const abortRef = useRef<AbortController | null>(null);
-  const touchStartX = useRef<number | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
-  const messagesRef = useRef<SerializedMessage[]>(chat.messages || []);
-
-  useEffect(() => {
-    messagesRef.current = messages;
-  }, [messages]);
-
-  // Load IndexedDB draft asynchronously for this chat
-  useEffect(() => {
-    let active = true;
-    loadDraft(chat.id).then((saved) => {
-      if (active) setInput(saved);
-    });
-    return () => {
-      active = false;
-    };
-  }, [chat.id]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, streamingText]);
-
-  const activeWallpaper = useMemo(() => {
-    if (chat.wallpaperOverride) return chat.wallpaperOverride;
-    if (chat.wallpaperOverrideId) {
-      const found = wallpapers.find((w) => w.id === chat.wallpaperOverrideId);
-      if (found) return found;
-    }
-    if (character.defaultWallpaperId) {
-      return wallpapers.find((w) => w.id === character.defaultWallpaperId) || null;
-    }
-    return null;
-  }, [chat.wallpaperOverride, chat.wallpaperOverrideId, character.defaultWallpaperId, wallpapers]);
-
-  function handleDraftChange(val: string) {
-    setInput(val);
-    saveDraft(chat.id, val);
-  }
-
-  async function handleSaveTitle() {
-    const trimmed = titleDraft.trim();
-    setEditingTitle(false);
-    if (!trimmed || trimmed === chat.title) {
-      setTitleDraft(chat.title);
-      return;
-    }
-    const res = await fetch(`/api/chats/${chat.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: trimmed }),
-    });
-    const data = await res.json();
-    if (res.ok && data.chat) {
-      onChatUpdated(data.chat);
-    }
-  }
-
-  function handleStopStream() {
-    abortRef.current?.abort();
-    abortRef.current = null;
-  }
-
-  async function runStream(payload: {
+  async function runStream(opts: {
     content?: string;
     regenerateMessageId?: string;
     continueTurn?: boolean;
   }) {
     if (streaming) return;
+
+    if (!isAiReady) {
+      setBanner({
+        type: "missing_key",
+        title: "Connect Your Gemini API Key to Chat Live",
+        message: "No API key is configured yet. Open Admin & Stats to paste your free Gemini API key.",
+      });
+      return;
+    }
+
     setStreaming(true);
     setStreamingText("");
     setBanner(null);
-    setRegeneratingId(payload.regenerateMessageId ?? null);
+    setRegeneratingId(opts.regenerateMessageId ?? null);
+
+    const now = new Date().toISOString();
+    let workingMessages = [...messagesRef.current];
+    let contextMessages = [...workingMessages];
+    let targetMessage: SerializedMessage | null = null;
+
+    if (opts.regenerateMessageId) {
+      const idx = workingMessages.findIndex((m) => m.id === opts.regenerateMessageId);
+      if (idx === -1) {
+        setStreaming(false);
+        return;
+      }
+      targetMessage = workingMessages[idx];
+      contextMessages = workingMessages.slice(0, idx);
+    } else if (opts.continueTurn) {
+      contextMessages = [
+        ...workingMessages,
+        {
+          id: "continue-directive",
+          chatId: chat.id,
+          role: "user",
+          activeIndex: 0,
+          isPinned: false,
+          orderIndex: 999999,
+          createdAt: now,
+          alternatives: [
+            {
+              id: "continue-alt",
+              content: "[Continue naturally from your last message without repeating yourself.]",
+              createdAt: now,
+            },
+          ],
+        },
+      ];
+    } else if (opts.content?.trim()) {
+      const nextOrder =
+        workingMessages.length > 0
+          ? workingMessages[workingMessages.length - 1].orderIndex + 1
+          : 0;
+      const userMsg: SerializedMessage = {
+        id: generateId("msg"),
+        chatId: chat.id,
+        role: "user",
+        orderIndex: nextOrder,
+        activeIndex: 0,
+        isPinned: false,
+        createdAt: now,
+        alternatives: [
+          {
+            id: generateId("alt"),
+            content: opts.content.trim(),
+            createdAt: now,
+          },
+        ],
+        generatedImages: [],
+      };
+      workingMessages = [...workingMessages, userMsg];
+      contextMessages = workingMessages;
+      commitMessages(workingMessages);
+    }
+
+    const { systemPrompt, turns, maxTokens } = composeRoleplayPrompt({
+      character,
+      persona: chat.persona ?? null,
+      memories,
+      memorySummaryOverride: chat.memorySummaryOverride,
+      recentMessages: contextMessages,
+      windowSize: 22,
+    });
 
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      const res = await fetch(`/api/chats/${chat.id}/stream`, {
+      const res = await fetch("/api/ai/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          systemPrompt,
+          messages: turns,
+          temperature: character.temperature,
+          maxTokens,
+          characterName: character.name,
+          aiConfig,
+        }),
         signal: controller.signal,
       });
 
       if (!res.ok || !res.body) {
         const err = await res.json().catch(() => ({ error: "Stream failed" }));
         setBanner({
-          type: "error",
-          title: "Connection Interrupted",
+          type: err.code === "MISSING_API_KEY" ? "missing_key" : "error",
+          title: err.code === "MISSING_API_KEY" ? "Gemini API Key Required" : "AI Connection Error",
           message: err.error || `Server returned HTTP ${res.status}`,
         });
         return;
@@ -217,6 +321,10 @@ export function ChatWorkspace({
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let accumulated = "";
+      let modelUsed = aiConfig.geminiModel;
+      let refused = false;
+      let refusalReason: string | undefined;
 
       while (true) {
         const { value, done } = await reader.read();
@@ -238,24 +346,25 @@ export function ChatWorkspace({
 
           try {
             const parsed = JSON.parse(dataLine);
-            if (eventType === "user_message" && parsed.message) {
-              const next = [...messagesRef.current, parsed.message];
-              messagesRef.current = next;
-              setMessages(next);
+            if (eventType === "meta" && parsed.model) {
+              modelUsed = parsed.model;
             } else if (eventType === "delta" && typeof parsed.text === "string") {
-              setStreamingText((prev) => prev + parsed.text);
+              accumulated += parsed.text;
+              setStreamingText(accumulated);
             } else if (eventType === "rate_limit") {
               setBanner({
                 type: "rate_limit",
-                title: `Upstream Quota / Rate Limit (${parsed.provider || "LLM"})`,
+                title: `Rate Limit Reached (${parsed.provider || "Gemini"})`,
                 message: parsed.message,
-                suggestion:
-                  "Your drafts and chat history remain fully unlocked. Retry in a moment or switch to a local model in .env.",
+                suggestion: "Wait a few seconds and retry—your chat is saved locally.",
               });
+              return;
             } else if (eventType === "refusal") {
+              refused = true;
+              refusalReason = parsed.reason;
               setBanner({
                 type: "refusal",
-                title: "Upstream Policy Redirection",
+                title: "Upstream Safety Filter",
                 message: parsed.reason,
                 suggestion: parsed.suggestion,
               });
@@ -265,26 +374,63 @@ export function ChatWorkspace({
                 title: "Provider Error",
                 message: parsed.message || "Unexpected streaming error",
               });
-            } else if (eventType === "done" && parsed.message) {
-              const finalMsg = parsed.message as SerializedMessage;
-              const prev = messagesRef.current;
-              const exists = prev.some((m) => m.id === finalMsg.id);
-              const next = exists
-                ? prev.map((m) => (m.id === finalMsg.id ? finalMsg : m))
-                : [...prev, finalMsg];
-              messagesRef.current = next;
-              setMessages(next);
-              onChatUpdated({ ...chat, messages: next });
+              return;
+            } else if (eventType === "done" && typeof parsed.content === "string") {
+              accumulated = parsed.content;
+              if (parsed.model) modelUsed = parsed.model;
             }
           } catch {
             // ignore malformed frame
           }
         }
       }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        // User intentionally stopped streaming
+
+      if (!accumulated.trim() && !refused) return;
+
+      const scenePrompts = extractScenePrompts(accumulated);
+      const newAlt: MessageAlternative = {
+        id: generateId("alt"),
+        content:
+          accumulated.trim() ||
+          "[Generation paused by upstream content filter. Edit your message or retry.]",
+        createdAt: new Date().toISOString(),
+        model: modelUsed,
+        blocked: refused,
+        refusalReason,
+        scenePrompt: scenePrompts[0],
+      };
+
+      if (targetMessage) {
+        const next = workingMessages.map((m) =>
+          m.id === targetMessage!.id
+            ? {
+                ...m,
+                alternatives: [...m.alternatives, newAlt],
+                activeIndex: m.alternatives.length,
+              }
+            : m
+        );
+        commitMessages(next);
       } else {
+        const nextOrder =
+          workingMessages.length > 0
+            ? workingMessages[workingMessages.length - 1].orderIndex + 1
+            : 0;
+        const assistantMsg: SerializedMessage = {
+          id: generateId("msg"),
+          chatId: chat.id,
+          role: "assistant",
+          orderIndex: nextOrder,
+          activeIndex: 0,
+          isPinned: false,
+          createdAt: new Date().toISOString(),
+          alternatives: [newAlt],
+          generatedImages: [],
+        };
+        commitMessages([...workingMessages, assistantMsg]);
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
         setBanner({
           type: "error",
           title: "Stream Disconnected",
@@ -308,80 +454,84 @@ export function ChatWorkspace({
     await runStream({ content: trimmed });
   }
 
-  async function handleSwipe(messageId: string, direction: "prev" | "next") {
-    const res = await fetch(`/api/messages/${messageId}/swipe`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ direction }),
+  function handleSwipe(messageId: string, direction: "prev" | "next") {
+    const next = messagesRef.current.map((m) => {
+      if (m.id !== messageId) return m;
+      const maxIdx = Math.max(0, m.alternatives.length - 1);
+      const nextIdx =
+        direction === "prev"
+          ? Math.max(0, m.activeIndex - 1)
+          : Math.min(maxIdx, m.activeIndex + 1);
+      return { ...m, activeIndex: nextIdx };
     });
-    const data = await res.json();
-    if (res.ok && data.message) {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? data.message : m))
-      );
-    }
+    commitMessages(next);
   }
 
-  async function handleSaveEdit(messageId: string) {
+  function handleSaveEdit(messageId: string) {
     if (!editDraft.trim()) return;
-    const res = await fetch(`/api/messages/${messageId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: editDraft.trim() }),
+    const next = messagesRef.current.map((m) => {
+      if (m.id !== messageId) return m;
+      const alts = [...m.alternatives];
+      const idx = Math.max(0, Math.min(alts.length - 1, m.activeIndex));
+      if (alts[idx]) {
+        alts[idx] = {
+          ...alts[idx],
+          content: editDraft.trim(),
+          blocked: false,
+          scenePrompt: extractScenePrompts(editDraft.trim())[0],
+        };
+      }
+      return { ...m, alternatives: alts };
     });
-    const data = await res.json();
-    if (res.ok && data.message) {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? data.message : m))
-      );
-      setEditingId(null);
+    commitMessages(next);
+    setEditingId(null);
+  }
+
+  function handleTogglePin(msg: SerializedMessage) {
+    const nextPinned = !msg.isPinned;
+    const next = messagesRef.current.map((m) =>
+      m.id === msg.id ? { ...m, isPinned: nextPinned } : m
+    );
+    commitMessages(next);
+    if (nextPinned) {
+      const content = msg.alternatives[msg.activeIndex]?.content || "";
+      if (content.trim()) onPinMemory(content.trim(), msg.orderIndex);
     }
   }
 
-  async function handleTogglePin(msg: SerializedMessage) {
-    const res = await fetch(`/api/messages/${msg.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isPinned: !msg.isPinned }),
-    });
-    const data = await res.json();
-    if (res.ok && data.message) {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? data.message : m))
-      );
-    }
+  function handleDeleteMessage(messageId: string) {
+    commitMessages(messagesRef.current.filter((m) => m.id !== messageId));
   }
 
-  async function handleDeleteMessage(messageId: string) {
-    const res = await fetch(`/api/messages/${messageId}`, { method: "DELETE" });
-    if (res.ok) {
-      setMessages((prev) => prev.filter((m) => m.id !== messageId));
-    }
+  function handleRewind(messageId: string) {
+    const idx = messagesRef.current.findIndex((m) => m.id === messageId);
+    if (idx === -1) return;
+    commitMessages(messagesRef.current.slice(0, idx + 1));
   }
 
-  async function handleRewind(messageId: string) {
-    const res = await fetch(`/api/chats/${chat.id}/rewind`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messageId }),
-    });
-    const data = await res.json();
-    if (res.ok && data.chat) {
-      setMessages(data.chat.messages || []);
-      onChatUpdated(data.chat);
-    }
-  }
-
-  async function handleBranch(messageId: string) {
-    const res = await fetch(`/api/chats/${chat.id}/branch`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messageId }),
-    });
-    const data = await res.json();
-    if (res.ok && data.chat) {
-      onBranchCreated(data.chat);
-    }
+  function handleBranch(messageId: string) {
+    const idx = messagesRef.current.findIndex((m) => m.id === messageId);
+    if (idx === -1) return;
+    const now = new Date().toISOString();
+    const branchedId = generateId("chat");
+    const copiedMessages = messagesRef.current.slice(0, idx + 1).map((m, i) => ({
+      ...m,
+      id: generateId("msg"),
+      chatId: branchedId,
+      orderIndex: i,
+    }));
+    const branched: SerializedChat = {
+      ...chat,
+      id: branchedId,
+      title: `${chat.title} (Branch)`,
+      parentChatId: chat.id,
+      branchedFromMessageId: messageId,
+      createdAt: now,
+      updatedAt: now,
+      messages: copiedMessages,
+      _count: { messages: copiedMessages.length },
+    };
+    onBranchCreated(branched);
   }
 
   async function handleGenerateScene(msg: SerializedMessage, explicitPrompt?: string) {
@@ -394,53 +544,55 @@ export function ChatWorkspace({
 
     if (!scenePrompt) return;
 
-    const priorImage = [...messages]
+    const priorImage = [...messagesRef.current]
       .reverse()
       .flatMap((m) => m.generatedImages || [])[0];
 
     setGeneratingSceneFor(msg.id);
     setBanner(null);
     try {
-      const res = await fetch("/api/chat/image", {
+      const res = await fetch("/api/ai/image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          characterId: character.id,
-          chatId: chat.id,
-          messageId: msg.id,
+          characterName: character.name,
           scenePrompt,
-          priorImageId: priorImage?.id ?? null,
+          priorScenePrompt: priorImage?.scenePrompt ?? null,
+          visualAnchor: character.visualAnchor,
+          aiConfig,
         }),
       });
       const data = await res.json();
-      if (res.status === 429) {
-        setBanner({
-          type: "rate_limit",
-          title: "Scene Renderer Rate Limit",
-          message: data.error || "Please wait a moment before generating another scene.",
-        });
-        return;
-      }
       if (!res.ok) {
         setBanner({
-          type: "error",
-          title: "Scene Generation Failed",
-          message: data.error || "Could not render scene.",
+          type: res.status === 429 ? "rate_limit" : "error",
+          title: res.status === 429 ? "Gemini Image Quota Limit" : "Scene Generation Failed",
+          message: data.error || "Could not generate scene.",
         });
         return;
       }
 
-      if (data.image) {
-        const img = data.image as SerializedGeneratedImage;
-        setMessages((prev) =>
-          prev.map((m) => {
-            if (m.id !== msg.id) return m;
-            const existing = m.generatedImages || [];
-            if (existing.some((x) => x.id === img.id)) return m;
-            return { ...m, generatedImages: [img, ...existing] };
-          })
-        );
-      }
+      const img: SerializedGeneratedImage = {
+        id: generateId("img"),
+        characterId: character.id,
+        chatId: chat.id,
+        messageId: msg.id,
+        scenePrompt,
+        sceneHash: data.sceneHash || generateId("hash"),
+        imageUrl: data.imageUrl,
+        priorImageId: priorImage?.id ?? null,
+        provider: data.provider || "gemini",
+        status: "completed",
+        createdAt: new Date().toISOString(),
+      };
+
+      onSceneGenerated(img);
+      const next = messagesRef.current.map((m) =>
+        m.id === msg.id
+          ? { ...m, generatedImages: [img, ...(m.generatedImages || [])] }
+          : m
+      );
+      commitMessages(next);
     } finally {
       setGeneratingSceneFor(null);
     }
@@ -451,7 +603,7 @@ export function ChatWorkspace({
   const wpVignette = wallpaperPreviewMode ? 35 : chat.wallpaperSettings.vignette;
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-[#09080c]">
+    <div className="relative flex h-full flex-col overflow-hidden bg-[#0a0a0e]">
       {/* Dynamic Per-Character / Per-Thread Wallpaper Layer */}
       {activeWallpaper && (
         <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
@@ -464,7 +616,7 @@ export function ChatWorkspace({
           />
           <div
             className="absolute inset-0 transition-all duration-300"
-            style={{ backgroundColor: `rgba(9, 8, 12, ${wpDim / 100})` }}
+            style={{ backgroundColor: `rgba(10, 10, 14, ${wpDim / 100})` }}
           />
           <div
             className="absolute inset-0 transition-all duration-300"
@@ -477,7 +629,7 @@ export function ChatWorkspace({
       )}
 
       {/* Sticky Chat Header */}
-      <header className="relative z-20 flex items-center justify-between border-b border-white/10 bg-[#100e16]/85 px-3 py-2.5 backdrop-blur-md sm:px-5">
+      <header className="relative z-20 flex items-center justify-between border-b border-white/10 bg-[#101018]/88 px-3 py-2.5 backdrop-blur-md sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             onClick={onOpenMobileHistory}
@@ -489,7 +641,7 @@ export function ChatWorkspace({
 
           <button
             onClick={() => onViewProfile(character.id)}
-            className="h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-[#c5a059]/40 bg-[#0c0a10]"
+            className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-[#d4af63]/40 bg-[#0c0a10]"
             title="View Character Profile"
           >
             {character.avatarUrl ? (
@@ -500,8 +652,8 @@ export function ChatWorkspace({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <div className="flex h-full w-full items-center justify-center text-[#c5a059]">
-                <User className="h-4 w-4" />
+              <div className="flex h-full w-full items-center justify-center text-[#d4af63]">
+                <User className="h-5 w-5" />
               </div>
             )}
           </button>
@@ -509,7 +661,7 @@ export function ChatWorkspace({
           <div className="min-w-0">
             <button
               onClick={() => onViewProfile(character.id)}
-              className="block truncate font-display text-sm font-semibold text-[#ece7df] hover:text-[#e6c989] sm:text-base"
+              className="block truncate font-display text-base font-bold text-white hover:text-[#f0d8a8]"
             >
               {character.name}
             </button>
@@ -526,50 +678,47 @@ export function ChatWorkspace({
                     setEditingTitle(false);
                   }
                 }}
-                className="mt-0.5 w-48 rounded border border-[#c5a059]/50 bg-[#18141f] px-1.5 py-0.5 text-[11px] text-[#ece7df] outline-none"
+                className="mt-0.5 w-48 rounded border border-[#d4af63]/50 bg-[#181822] px-1.5 py-0.5 text-xs text-white outline-none"
               />
             ) : (
               <button
                 onClick={() => setEditingTitle(true)}
-                className="flex items-center gap-1 truncate text-[11px] text-[#c5a059]/85 hover:text-[#e6c989]"
-                title="Click to rename chronicle"
+                className="flex items-center gap-1 truncate text-xs text-[#d4af63] hover:text-[#f0d8a8]"
+                title="Click to rename chat"
               >
                 <span className="truncate">{chat.title}</span>
-                <Pencil className="h-2.5 w-2.5 shrink-0 opacity-60" />
+                <Pencil className="h-3 w-3 shrink-0 opacity-60" />
               </button>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-1.5">
-          {activeLlmProvider === "mock" && onOpenAiSetup && (
+          {!isAiReady && (
             <button
               onClick={onOpenAiSetup}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
-              title="Currently in offline demo mode. Click to connect your free Gemini API key for real AI chat."
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Demo Mode • Connect Gemini AI</span>
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Add Gemini Key</span>
             </button>
           )}
 
-          {onStartNewChat && (
-            <button
-              onClick={onStartNewChat}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-[#b7afbf] transition hover:border-[#d4af63]/45 hover:text-white"
-              title="Start a brand-new chat thread with this character"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">New</span>
-            </button>
-          )}
+          <button
+            onClick={onStartNewChat}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-[#c9c5d3] transition hover:border-[#d4af63]/45 hover:text-white"
+            title="Start a brand-new chat thread"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">New</span>
+          </button>
 
           <button
             onClick={() => setWallpaperPreviewMode((v) => !v)}
             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
               wallpaperPreviewMode
-                ? "border-[#c5a059] bg-[#c5a059]/20 text-[#e6c989]"
-                : "border-white/10 bg-white/5 text-[#b7afbf] hover:text-white"
+                ? "border-[#d4af63] bg-[#d4af63]/20 text-[#f0d8a8]"
+                : "border-white/10 bg-white/5 text-[#c9c5d3] hover:text-white"
             }`}
             title="Toggle Wallpaper Preview"
           >
@@ -585,10 +734,10 @@ export function ChatWorkspace({
             onClick={onToggleInspector}
             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
               showInspector
-                ? "border-[#c5a059]/50 bg-[#c5a059]/15 text-[#e6c989]"
-                : "border-white/10 bg-white/5 text-[#b7afbf] hover:text-white"
+                ? "border-[#d4af63]/50 bg-[#d4af63]/15 text-[#f0d8a8]"
+                : "border-white/10 bg-white/5 text-[#c9c5d3] hover:text-white"
             }`}
-            title="Toggle Lore & Anchor Inspector"
+            title="Toggle Character Inspector"
           >
             <PanelRight className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Inspector</span>
@@ -596,28 +745,36 @@ export function ChatWorkspace({
         </div>
       </header>
 
-      {/* Non-Blocking Quota / Safety Refusal Banner */}
+      {/* Non-Blocking Banner */}
       {banner && !wallpaperPreviewMode && (
         <div
-          className={`relative z-20 mx-3 mt-3 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs backdrop-blur-md sm:mx-6 ${
-            banner.type === "rate_limit"
-              ? "border-[#c5a059]/45 bg-[#2a2114]/90 text-[#f1dbb0]"
+          className={`relative z-20 mx-3 mt-3 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm backdrop-blur-md sm:mx-6 ${
+            banner.type === "rate_limit" || banner.type === "missing_key"
+              ? "border-amber-400/45 bg-[#2a2114]/92 text-[#f7e2b5]"
               : banner.type === "refusal"
-              ? "border-[#c4283d]/45 bg-[#261217]/90 text-[#f3c2c8]"
-              : "border-red-500/40 bg-[#241015]/90 text-red-200"
+              ? "border-[#d62d44]/45 bg-[#261217]/92 text-[#f3c2c8]"
+              : "border-red-500/40 bg-[#241015]/92 text-red-200"
           }`}
         >
           <div className="flex items-start gap-2.5">
             {banner.type === "refusal" ? (
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#c4283d]" />
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#d62d44]" />
             ) : (
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#c5a059]" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
             )}
             <div>
               <p className="font-semibold">{banner.title}</p>
-              <p className="mt-0.5 opacity-90">{banner.message}</p>
+              <p className="mt-0.5 text-xs opacity-90">{banner.message}</p>
               {banner.suggestion && (
-                <p className="mt-1 text-[11px] opacity-75">{banner.suggestion}</p>
+                <p className="mt-1 text-xs opacity-75">{banner.suggestion}</p>
+              )}
+              {banner.type === "missing_key" && (
+                <button
+                  onClick={onOpenAiSetup}
+                  className="mt-2 rounded-lg bg-[#b82235] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#cf283d]"
+                >
+                  Open Gemini API Setup
+                </button>
               )}
             </div>
           </div>
@@ -637,6 +794,17 @@ export function ChatWorkspace({
         }`}
       >
         <div className="mx-auto max-w-3xl space-y-5 pb-4">
+          {messages.length === 0 && !streaming && (
+            <div className="rounded-2xl border border-white/10 bg-[#14141c]/85 p-6 text-center backdrop-blur-md">
+              <p className="font-display text-base font-semibold text-white">
+                Start chatting with {character.name}
+              </p>
+              <p className="mt-1 text-sm text-[#a5a1b0]">
+                Type your first message below—replies stream live from Gemini AI.
+              </p>
+            </div>
+          )}
+
           {messages.map((msg, idx) => {
             const isUser = msg.role === "user";
             const isRegeneratingThis = streaming && regeneratingId === msg.id;
@@ -647,26 +815,21 @@ export function ChatWorkspace({
             const sceneCues = extractScenePrompts(displayContent);
             const cleanText = displayContent.replace(/\[scene:[^\]]+\]/gi, "").trim();
             const altCount = msg.alternatives.length;
-            const isLastAssistant =
-              !isUser && idx === messages.length - 1 && !streaming;
+            const isLastAssistant = !isUser && idx === messages.length - 1 && !streaming;
             const hasLaterTurns = idx < messages.length - 1;
 
             return (
               <div
                 key={msg.id}
                 onTouchStart={(e) => {
-                  if (!isUser && altCount > 1) {
-                    touchStartX.current = e.touches[0].clientX;
-                  }
+                  if (!isUser && altCount > 1) touchStartX.current = e.touches[0].clientX;
                 }}
                 onTouchEnd={(e) => {
                   if (!isUser && altCount > 1 && touchStartX.current !== null) {
                     const deltaX = e.changedTouches[0].clientX - touchStartX.current;
-                    if (deltaX > 55 && msg.activeIndex > 0) {
-                      handleSwipe(msg.id, "prev");
-                    } else if (deltaX < -55 && msg.activeIndex < altCount - 1) {
+                    if (deltaX > 55 && msg.activeIndex > 0) handleSwipe(msg.id, "prev");
+                    else if (deltaX < -55 && msg.activeIndex < altCount - 1)
                       handleSwipe(msg.id, "next");
-                    }
                     touchStartX.current = null;
                   }
                 }}
@@ -677,16 +840,12 @@ export function ChatWorkspace({
                     {isUser ? chat.persona?.name || "You" : character.name}
                   </span>
                   {msg.isPinned && (
-                    <span className="inline-flex items-center gap-0.5 text-[#c5a059]">
+                    <span className="inline-flex items-center gap-0.5 text-[#d4af63]">
                       <Pin className="h-3 w-3" /> Pinned
                     </span>
                   )}
-                  {activeAlt?.blocked && (
-                    <span className="text-[#e38b96]">• Policy Redirected</span>
-                  )}
                 </div>
 
-                {/* Bubble */}
                 <div
                   className={`relative max-w-[92%] rounded-2xl border px-5 py-3.5 text-[15px] leading-[1.68] shadow-lg backdrop-blur-md sm:max-w-[85%] sm:text-[16px] ${
                     isUser
@@ -700,18 +859,18 @@ export function ChatWorkspace({
                         rows={4}
                         value={editDraft}
                         onChange={(e) => setEditDraft(e.target.value)}
-                        className="w-full min-w-[240px] rounded-xl border border-[#c5a059]/40 bg-[#0d0b11] p-2.5 text-sm text-[#ece7df] outline-none sm:min-w-[420px]"
+                        className="w-full min-w-[240px] rounded-xl border border-[#d4af63]/40 bg-[#0d0d13] p-2.5 text-[15px] text-white outline-none sm:min-w-[420px]"
                       />
                       <div className="flex justify-end gap-2">
                         <button
                           onClick={() => setEditingId(null)}
-                          className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-[#9a91a4]"
+                          className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-[#a5a1b0]"
                         >
                           Cancel
                         </button>
                         <button
                           onClick={() => handleSaveEdit(msg.id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#9e1b2a] px-3 py-1 text-xs text-white"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#b82235] px-3 py-1 text-xs text-white"
                         >
                           <Check className="h-3.5 w-3.5" /> Save
                         </button>
@@ -719,51 +878,43 @@ export function ChatWorkspace({
                     </div>
                   ) : (
                     <>
-                      <RoleplayText
-                        content={cleanText}
-                        streaming={isRegeneratingThis}
-                      />
+                      <RoleplayText content={cleanText} streaming={isRegeneratingThis} />
 
-                      {/* Inline [scene: ...] Cue Cards */}
                       {!isRegeneratingThis && sceneCues.length > 0 && (
                         <div className="mt-3 space-y-2">
                           {sceneCues.map((cue, sIdx) => (
                             <div
                               key={sIdx}
-                              className="flex flex-col gap-2 rounded-xl border border-[#c5a059]/25 bg-[#0e0c13]/90 p-3 sm:flex-row sm:items-center sm:justify-between"
+                              className="flex flex-col gap-2 rounded-xl border border-[#d4af63]/25 bg-[#0e0e15]/90 p-3 sm:flex-row sm:items-center sm:justify-between"
                             >
                               <div className="min-w-0">
-                                <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#c5a059]">
-                                  <Sparkles className="h-3 w-3" /> Scene Cue Detected
+                                <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#d4af63]">
+                                  <Sparkles className="h-3 w-3" /> Scene Cue
                                 </p>
-                                <p className="mt-0.5 text-xs text-[#c8c0d0]">{cue}</p>
+                                <p className="mt-0.5 text-xs text-[#d2cedb]">{cue}</p>
                               </div>
                               <button
                                 onClick={() => handleGenerateScene(msg, cue)}
                                 disabled={Boolean(generatingSceneFor)}
-                                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#c5a059]/40 bg-[#c5a059]/15 px-3 py-1.5 text-xs font-medium text-[#e6c989] transition hover:bg-[#c5a059]/25 disabled:opacity-50"
+                                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#d4af63]/40 bg-[#d4af63]/15 px-3 py-1.5 text-xs font-medium text-[#f0d8a8] transition hover:bg-[#d4af63]/25 disabled:opacity-50"
                               >
                                 <ImageIcon className="h-3.5 w-3.5" />
-                                {generatingSceneFor === msg.id
-                                  ? "Rendering..."
-                                  : "Render Scene"}
+                                {generatingSceneFor === msg.id ? "Rendering..." : "Render Scene"}
                               </button>
                             </div>
                           ))}
                         </div>
                       )}
 
-                      {/* Skeleton Loader while generating scene */}
                       {generatingSceneFor === msg.id && (
-                        <div className="mt-3 aspect-video w-full animate-pulse rounded-xl border border-[#c5a059]/25 bg-gradient-to-br from-[#1d1724] via-[#141019] to-[#0c0a10] p-4">
-                          <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-[#c5a059]">
+                        <div className="mt-3 aspect-video w-full animate-pulse rounded-xl border border-[#d4af63]/25 bg-[#161620] p-4">
+                          <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-[#d4af63]">
                             <Sparkles className="h-5 w-5 animate-spin" />
-                            <span>Conjuring scene frame with visual anchor...</span>
+                            <span>Generating photorealistic scene with Gemini...</span>
                           </div>
                         </div>
                       )}
 
-                      {/* Rendered In-Between Scene Images */}
                       {msg.generatedImages && msg.generatedImages.length > 0 && (
                         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           {msg.generatedImages.map((img) => (
@@ -782,17 +933,12 @@ export function ChatWorkspace({
                                   alt={img.scenePrompt}
                                   className="aspect-video w-full object-cover transition duration-300 group-hover/img:scale-105"
                                 />
-                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-2">
-                                  <p className="line-clamp-1 text-xs text-[#f0d8a8]">
-                                    {img.scenePrompt}
-                                  </p>
-                                </div>
                               </button>
                               {onUseSceneAsWallpaper && (
                                 <button
                                   type="button"
                                   onClick={() => onUseSceneAsWallpaper(img)}
-                                  className="flex w-full items-center justify-center gap-1.5 border-t border-white/10 bg-[#14141c] py-1.5 text-xs font-medium text-[#d4af63] transition hover:bg-[#1f1f2b] hover:text-white"
+                                  className="flex w-full items-center justify-center gap-1.5 border-t border-white/10 bg-[#14141c] py-1.5 text-xs font-medium text-[#d4af63] hover:bg-[#1f1f2b] hover:text-white"
                                 >
                                   <ImageIcon className="h-3.5 w-3.5" />
                                   Set as Chat Wallpaper
@@ -806,39 +952,38 @@ export function ChatWorkspace({
                   )}
                 </div>
 
-                {/* Action Bar + Swipe Controls */}
                 {!isRegeneratingThis && editingId !== msg.id && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1 px-1 text-[11px] text-[#9a91a4]">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1 px-1 text-xs text-[#a5a1b0]">
                     {!isUser && (
-                      <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#121018]/90 px-1.5 py-0.5">
+                      <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#12121a]/90 px-1.5 py-0.5">
                         <button
                           onClick={() => handleSwipe(msg.id, "prev")}
                           disabled={msg.activeIndex <= 0}
-                          className="p-0.5 text-[#c8c0d0] disabled:opacity-30"
-                          title="Previous alternative"
+                          className="p-0.5 text-[#d5d2de] disabled:opacity-30"
+                          title="Previous reply"
                         >
                           <ChevronLeft className="h-3.5 w-3.5" />
                         </button>
-                        <span className="min-w-[28px] text-center text-[10px] text-[#c5a059]">
+                        <span className="min-w-[28px] text-center text-[11px] text-[#d4af63]">
                           {msg.activeIndex + 1}/{Math.max(1, altCount)}
                         </span>
                         <button
                           onClick={() => handleSwipe(msg.id, "next")}
                           disabled={msg.activeIndex >= altCount - 1}
-                          className="p-0.5 text-[#c8c0d0] disabled:opacity-30"
-                          title="Next alternative"
+                          className="p-0.5 text-[#d5d2de] disabled:opacity-30"
+                          title="Next reply"
                         >
                           <ChevronRight className="h-3.5 w-3.5" />
                         </button>
                         <button
                           onClick={() => runStream({ regenerateMessageId: msg.id })}
                           disabled={streaming}
-                          className={`ml-0.5 rounded p-0.5 transition hover:text-[#e6c989] ${
-                            isLastAssistant ? "text-[#e6c989]" : "text-[#9a91a4]"
+                          className={`ml-0.5 rounded p-0.5 transition hover:text-[#f0d8a8] ${
+                            isLastAssistant ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
                           }`}
-                          title="Regenerate new swipe alternative"
+                          title="Regenerate reply"
                         >
-                          <RefreshCw className="h-3 w-3" />
+                          <RefreshCw className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     )}
@@ -846,10 +991,10 @@ export function ChatWorkspace({
                     {!isUser && (
                       <button
                         onClick={() => handleSpeak(msg.id, cleanText)}
-                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-white/10 ${
+                        className={`rounded-md px-1.5 py-0.5 hover:bg-white/10 ${
                           speakingId === msg.id ? "text-[#d4af63]" : "hover:text-white"
                         }`}
-                        title={speakingId === msg.id ? "Stop voice" : "Listen aloud"}
+                        title="Listen aloud"
                       >
                         {speakingId === msg.id ? (
                           <VolumeX className="h-3.5 w-3.5" />
@@ -862,10 +1007,10 @@ export function ChatWorkspace({
                     <button
                       onClick={() => handleGenerateScene(msg)}
                       disabled={Boolean(generatingSceneFor)}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-[#e6c989]"
-                      title="Generate in-between scene image"
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-[#f0d8a8]"
+                      title="Generate scene with Gemini"
                     >
-                      <ImageIcon className="h-3 w-3" />
+                      <ImageIcon className="h-3.5 w-3.5" />
                       <span className="hidden sm:inline">Scene</span>
                     </button>
 
@@ -875,13 +1020,13 @@ export function ChatWorkspace({
                         setCopiedId(msg.id);
                         setTimeout(() => setCopiedId(null), 1400);
                       }}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-white"
-                      title="Copy text"
+                      className="rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-white"
+                      title="Copy"
                     >
                       {copiedId === msg.id ? (
-                        <Check className="h-3 w-3 text-[#c5a059]" />
+                        <Check className="h-3.5 w-3.5 text-[#d4af63]" />
                       ) : (
-                        <Copy className="h-3 w-3" />
+                        <Copy className="h-3.5 w-3.5" />
                       )}
                     </button>
 
@@ -890,46 +1035,46 @@ export function ChatWorkspace({
                         setEditingId(msg.id);
                         setEditDraft(activeAlt?.content || "");
                       }}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-white"
-                      title="Edit message"
+                      className="rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-white"
+                      title="Edit"
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
 
                     <button
                       onClick={() => handleBranch(msg.id)}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-[#e6c989]"
-                      title="Branch into new thread from here"
+                      className="rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-[#f0d8a8]"
+                      title="Branch into new thread"
                     >
-                      <GitBranch className="h-3 w-3" />
+                      <GitBranch className="h-3.5 w-3.5" />
                     </button>
 
                     {hasLaterTurns && (
                       <button
                         onClick={() => handleRewind(msg.id)}
-                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-[#e6c989]"
-                        title="Rewind thread to here (remove later turns)"
+                        className="rounded-md px-1.5 py-0.5 hover:bg-white/10 hover:text-[#f0d8a8]"
+                        title="Rewind to here"
                       >
-                        <RotateCcw className="h-3 w-3" />
+                        <RotateCcw className="h-3.5 w-3.5" />
                       </button>
                     )}
 
                     <button
                       onClick={() => handleTogglePin(msg)}
-                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-white/10 ${
-                        msg.isPinned ? "text-[#c5a059]" : "hover:text-white"
+                      className={`rounded-md px-1.5 py-0.5 hover:bg-white/10 ${
+                        msg.isPinned ? "text-[#d4af63]" : "hover:text-white"
                       }`}
-                      title="Pin to character memory"
+                      title="Pin to memory"
                     >
-                      <Pin className="h-3 w-3" />
+                      <Pin className="h-3.5 w-3.5" />
                     </button>
 
                     <button
                       onClick={() => handleDeleteMessage(msg.id)}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-[#9e1b2a]/20 hover:text-[#e38b96]"
+                      className="rounded-md px-1.5 py-0.5 hover:bg-[#b82235]/20 hover:text-[#f2b5bd]"
                       title="Delete turn"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}
@@ -937,19 +1082,18 @@ export function ChatWorkspace({
             );
           })}
 
-          {/* New Assistant Turn Streaming Bubble */}
           {streaming && !regeneratingId && (
             <div className="flex flex-col items-start">
               <div className="mb-1.5 flex items-center gap-2 px-1 text-xs font-semibold text-[#eceaf0]">
                 <span>{character.name}</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#d4af63]/15 px-2 py-0.5 text-[11px] font-normal text-[#e6c989]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#d4af63]/15 px-2 py-0.5 text-[11px] font-normal text-[#f0d8a8]">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#d4af63]" />
                   {streamingText
                     ? `typing • ${streamingText.trim().split(/\s+/).length} words`
                     : "thinking..."}
                 </span>
               </div>
-              <div className="max-w-[92%] rounded-2xl border border-[#c5a059]/30 bg-[#14141c]/94 px-5 py-3.5 text-[15px] leading-[1.68] text-[#f2f0ed] shadow-lg backdrop-blur-md sm:max-w-[85%] sm:text-[16px]">
+              <div className="max-w-[92%] rounded-2xl border border-[#d4af63]/30 bg-[#14141c]/94 px-5 py-3.5 text-[15px] leading-[1.68] text-[#f2f0ed] shadow-lg backdrop-blur-md sm:max-w-[85%] sm:text-[16px]">
                 <RoleplayText content={streamingText} streaming />
               </div>
             </div>
@@ -959,12 +1103,12 @@ export function ChatWorkspace({
         </div>
       </div>
 
-      {/* Thumb-Friendly Composer */}
+      {/* Composer */}
       <form
         onSubmit={handleSend}
-        className="relative z-20 border-t border-white/10 bg-[#100e16]/90 px-3 py-3 pb-20 backdrop-blur-md sm:px-6 md:pb-3"
+        className="relative z-20 border-t border-white/10 bg-[#101018]/92 px-3 py-3 pb-20 backdrop-blur-md sm:px-6 md:pb-3"
       >
-        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-white/15 bg-[#181420]/95 p-2 shadow-lg focus-within:border-[#c5a059]/50">
+        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-white/15 bg-[#181822]/95 p-2 shadow-lg focus-within:border-[#d4af63]/55">
           <textarea
             rows={1}
             value={input}
@@ -979,13 +1123,12 @@ export function ChatWorkspace({
             className="max-h-36 flex-1 resize-none bg-transparent px-3 py-2 text-[15px] text-[#f2f0ed] placeholder-[#827d8f] outline-none"
           />
 
-          {/* Continue Turn (let character speak again) */}
           {!streaming && !input.trim() && messages.length > 0 && (
             <button
               type="button"
               onClick={() => runStream({ continueTurn: true })}
-              className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-[#c5a059]/30 bg-[#c5a059]/10 px-3 text-xs font-medium text-[#e6c989] transition hover:bg-[#c5a059]/20"
-              title="Let character continue the scene"
+              className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-[#d4af63]/30 bg-[#d4af63]/10 px-3 text-xs font-medium text-[#f0d8a8] hover:bg-[#d4af63]/20"
+              title="Let character continue"
             >
               <FastForward className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Continue</span>
@@ -996,8 +1139,7 @@ export function ChatWorkspace({
             <button
               type="button"
               onClick={handleStopStream}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#c4283d]/50 bg-[#9e1b2a]/30 text-[#f2b5bd] transition hover:bg-[#9e1b2a]/50"
-              aria-label="Stop streaming"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#d62d44]/50 bg-[#b82235]/30 text-[#f2b5bd] hover:bg-[#b82235]/50"
               title="Stop streaming"
             >
               <Square className="h-4 w-4 fill-current" />
@@ -1006,7 +1148,7 @@ export function ChatWorkspace({
             <button
               type="submit"
               disabled={!input.trim()}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#9e1b2a] text-[#ece7df] shadow-md shadow-[#9e1b2a]/30 transition hover:bg-[#b82234] disabled:opacity-40"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#b82235] text-white shadow-md shadow-[#b82235]/30 transition hover:bg-[#cf283d] disabled:opacity-40"
               aria-label="Send message"
             >
               <Send className="h-4 w-4" />
