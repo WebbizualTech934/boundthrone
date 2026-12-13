@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db";
+import { ensureDatabaseReady, prisma } from "@/lib/db";
+import { emitWorkspaceEvent } from "@/lib/events/bus";
 import { serializeCharacter } from "@/lib/serializers";
 import { DEFAULT_TONE_CONTROLS } from "@/lib/types";
 
@@ -45,6 +46,7 @@ const createCharacterSchema = z.object({
 });
 
 export async function GET(req: Request) {
+  await ensureDatabaseReady();
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q")?.trim().toLowerCase() || "";
   const tag = searchParams.get("tag")?.trim().toLowerCase() || "";
@@ -76,6 +78,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await ensureDatabaseReady();
     const body = await req.json();
     const data = createCharacterSchema.parse(body);
 
@@ -121,12 +124,23 @@ export async function POST(req: Request) {
       },
     });
 
+    emitWorkspaceEvent("character_updated", { characterId: created.id });
+    emitWorkspaceEvent("stats_updated");
+
     return NextResponse.json({ character: serializeCharacter(created) }, { status: 201 });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      return NextResponse.json({ error: "Invalid character payload", details: err.flatten() }, { status: 400 });
+      return NextResponse.json(
+        { error: "Invalid character payload", details: err.flatten() },
+        { status: 400 }
+      );
     }
-    return NextResponse.json({ error: "Failed to create character" }, { status: 500 });
+    const detail = err instanceof Error ? err.message : "Unknown database error";
+    console.error("POST /api/characters error:", err);
+    return NextResponse.json(
+      { error: `Failed to create character: ${detail.slice(0, 220)}` },
+      { status: 500 }
+    );
   }
 }
 

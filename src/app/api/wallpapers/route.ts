@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { ensureDatabaseReady, prisma } from "@/lib/db";
 import { serializeWallpaper } from "@/lib/serializers";
 import { getStorageProvider } from "@/lib/storage";
 
 export async function GET(req: Request) {
+  await ensureDatabaseReady();
   const { searchParams } = new URL(req.url);
   const characterId = searchParams.get("characterId");
 
@@ -19,6 +20,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await ensureDatabaseReady();
     const contentType = req.headers.get("content-type") || "";
 
     if (contentType.includes("multipart/form-data")) {

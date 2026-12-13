@@ -17,26 +17,52 @@ function sanitizeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
 }
 
+const isServerless = Boolean(
+  process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL
+);
+
 class LocalStorageProvider implements StorageProvider {
   private baseDir: string;
 
   constructor() {
     const dir = process.env.LOCAL_UPLOAD_DIR || ".data/uploads";
-    this.baseDir = path.isAbsolute(dir)
+    this.baseDir = isServerless
+      ? "/tmp/bound-throne-uploads"
+      : path.isAbsolute(dir)
       ? dir
       : path.join(/*turbopackIgnore: true*/ process.cwd(), dir);
   }
 
-  async saveFile(buffer: Buffer, filename: string): Promise<StoredFile> {
-    await fs.mkdir(this.baseDir, { recursive: true });
+  async saveFile(buffer: Buffer, filename: string, contentType: string): Promise<StoredFile> {
     const prefix = crypto.randomBytes(6).toString("hex");
     const safeName = `${prefix}-${sanitizeFilename(filename)}`;
-    const fullPath = path.join(this.baseDir, safeName);
-    await fs.writeFile(fullPath, buffer);
-    return {
-      key: safeName,
-      url: `/api/uploads/${encodeURIComponent(safeName)}`,
-    };
+
+    // On Netlify/serverless without S3, store images inline as base64 data URLs so
+    // uploaded character avatars & wallpapers persist reliably across cold starts.
+    if (isServerless && buffer.byteLength <= 3 * 1024 * 1024) {
+      const mime = contentType || "image/png";
+      return {
+        key: safeName,
+        url: `data:${mime};base64,${buffer.toString("base64")}`,
+      };
+    }
+
+    try {
+      await fs.mkdir(this.baseDir, { recursive: true });
+      const fullPath = path.join(this.baseDir, safeName);
+      await fs.writeFile(fullPath, buffer);
+      return {
+        key: safeName,
+        url: `/api/uploads/${encodeURIComponent(safeName)}`,
+      };
+    } catch {
+      // Fallback to inline data URL if disk is read-only (EROFS)
+      const mime = contentType || "image/png";
+      return {
+        key: safeName,
+        url: `data:${mime};base64,${buffer.toString("base64")}`,
+      };
+    }
   }
 
   async deleteFile(key: string): Promise<void> {
@@ -111,9 +137,9 @@ export function getStorageProvider(): StorageProvider {
 }
 
 export function getLocalUploadDir(): string {
+  if (isServerless) return "/tmp/bound-throne-uploads";
   const dir = process.env.LOCAL_UPLOAD_DIR || ".data/uploads";
   return path.isAbsolute(dir)
     ? dir
     : path.join(/*turbopackIgnore: true*/ process.cwd(), dir);
 }
-

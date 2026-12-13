@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db";
+import { ensureDatabaseReady, prisma } from "@/lib/db";
 import { serializeChat } from "@/lib/serializers";
 import { DEFAULT_WALLPAPER_SETTINGS } from "@/lib/types";
 
@@ -12,6 +12,7 @@ const createChatSchema = z.object({
 });
 
 export async function GET(req: Request) {
+  await ensureDatabaseReady();
   const { searchParams } = new URL(req.url);
   const characterId = searchParams.get("characterId");
 
@@ -31,6 +32,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await ensureDatabaseReady();
     const body = await req.json();
     const data = createChatSchema.parse(body);
 

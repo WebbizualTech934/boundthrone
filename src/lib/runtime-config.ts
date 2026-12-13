@@ -15,11 +15,13 @@ export interface RuntimeConfig {
   imageModel: string;
 }
 
-const CONFIG_PATH = path.join(
-  /*turbopackIgnore: true*/ process.cwd(),
-  ".data",
-  "runtime-config.json"
+const isServerless = Boolean(
+  process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL
 );
+
+const CONFIG_PATH = isServerless
+  ? "/tmp/bound-throne-runtime-config.json"
+  : path.join(/*turbopackIgnore: true*/ process.cwd(), ".data", "runtime-config.json");
 
 function envDefaults(): RuntimeConfig {
   return {
@@ -62,9 +64,13 @@ export function saveRuntimeConfig(patch: Partial<RuntimeConfig>): RuntimeConfig 
     ...current,
     ...patch,
   };
-  const dir = path.dirname(CONFIG_PATH);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), "utf8");
+  try {
+    const dir = path.dirname(CONFIG_PATH);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), "utf8");
+  } catch {
+    // Keep updated config in memory if filesystem is read-only
+  }
   cachedConfig = next;
   return next;
 }

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { ensureDatabaseReady, prisma } from "@/lib/db";
 import { getLLMProviderStatus } from "@/lib/llm";
 import { getRuntimeConfig } from "@/lib/runtime-config";
 import { getLocalUploadDir } from "@/lib/storage";
@@ -25,6 +25,7 @@ async function getDirSizeBytes(dirPath: string): Promise<number> {
 }
 
 export async function GET() {
+  await ensureDatabaseReady();
   const [
     charactersCount,
     chatsCount,

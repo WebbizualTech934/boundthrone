@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db";
+import { ensureDatabaseReady, prisma } from "@/lib/db";
 import { serializePersona } from "@/lib/serializers";
 
 const personaSchema = z.object({
@@ -12,6 +12,7 @@ const personaSchema = z.object({
 });
 
 export async function GET() {
+  await ensureDatabaseReady();
   const personas = await prisma.persona.findMany({
     orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
   });
@@ -20,6 +21,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    await ensureDatabaseReady();
     const body = await req.json();
     const data = personaSchema.parse(body);
 
