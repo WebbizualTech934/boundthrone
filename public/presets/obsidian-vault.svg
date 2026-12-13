@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="crypt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0c0d13"/>
+      <stop offset="50%" stop-color="#17141d"/>
+      <stop offset="100%" stop-color="#060508"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#crypt)"/>
+  <g stroke="#9d95a6" stroke-opacity="0.12" fill="none" stroke-width="2">
+    <path d="M0 160 L1600 160 M0 740 L1600 740"/>
+    <path d="M320 0 L320 900 M640 0 L640 900 M960 0 L960 900 M1280 0 L1280 900"/>
+  </g>
+  <circle cx="480" cy="420" r="220" fill="#2b1730" opacity="0.24"/>
+  <circle cx="1120" cy="480" r="240" fill="#4e1620" opacity="0.22"/>
+</svg>
+

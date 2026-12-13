@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+:root {
+  --bt-obsidian: #0a0a0e;
+  --bt-charcoal: #13131a;
+  --bt-surface: #1b1b24;
+  --bt-surface-elevated: #242430;
+  --bt-border: rgba(255, 255, 255, 0.1);
+  --bt-border-subtle: rgba(255, 255, 255, 0.07);
+  --bt-crimson: #b82235;
+  --bt-crimson-bright: #d62d44;
+  --bt-gold: #d4af63;
+  --bt-bone: #f2f0ed;
+  --bt-ash: #a5a1b0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bt-obsidian);
+  color: var(--bt-bone);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Modern clean display typography (2026 geometric sans — no historical serif) */
+.font-display {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Subtle cinema grain */
+.bt-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 0);
+  background-size: 3px 3px;
+}
+
+/* Clean dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+@keyframes btPulseGlow {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+.bt-stream-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 18px;
+  margin-left: 3px;
+  vertical-align: middle;
+  border-radius: 2px;
+  background-color: var(--bt-gold);
+  animation: btPulseGlow 0.9s ease-in-out infinite;
+}

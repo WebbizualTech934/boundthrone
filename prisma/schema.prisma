@@ -1,0 +1,176 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Persona {
+  id        String   @id @default(cuid())
+  name      String
+  title     String   @default("")
+  bio       String   @default("")
+  avatarUrl String?
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  chats Chat[]
+
+  @@map("personas")
+}
+
+model Character {
+  id                 String   @id @default(cuid())
+  name               String
+  epithet            String   @default("")
+  avatarUrl          String?
+  lore               String   @default("")
+  physiqueNotes      String   @default("")
+  archetype          String   @default("Dark Sovereign")
+  tags               String   @default("[]") // JSON: string[]
+  greeting           String   @default("")
+  exampleDialogues   String   @default("[]") // JSON: Array<{ user: string; assistant: string }>
+  temperature        Float    @default(0.85)
+  verbosity          Float    @default(0.65) // 0.0 (terse) -> 1.0 (literary/expansive)
+  toneControls       String   @default("{\"psychologicalTension\":75,\"visceralCombat\":65,\"dialogueCadence\":\"archaic\"}") // JSON: ToneControls
+  memorySummary      String   @default("")
+  defaultWallpaperId String?
+  forkedFromId       String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  defaultWallpaper Wallpaper?             @relation("CharacterDefaultWallpaper", fields: [defaultWallpaperId], references: [id], onDelete: SetNull)
+  visualAnchor     CharacterVisualAnchor?
+  chats            Chat[]
+  memories         Memory[]
+  wallpapers       Wallpaper[]            @relation("CharacterWallpapers")
+  generatedImages  GeneratedImage[]
+
+  @@map("characters")
+}
+
+model CharacterVisualAnchor {
+  id                String   @id @default(cuid())
+  characterId       String   @unique
+  stylePrompt       String   @default("dark fantasy oil painting, chiaroscuro lighting, gothic baroque atmosphere, intricate textures")
+  physicalTraits    String   @default("")
+  wardrobe          String   @default("")
+  lightingPalette   String   @default("obsidian shadows, ember crimson rim light, tarnished gold highlights")
+  negativePrompt    String   @default("cartoon, anime, bright daylight, cheerful, modern clothing, watermark, blurry")
+  referenceImageUrl String?
+  seed              Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@map("character_visual_anchors")
+}
+
+model Chat {
+  id                    String   @id @default(cuid())
+  characterId           String
+  personaId             String?
+  title                 String   @default("Untitled Chronicle")
+  wallpaperOverrideId   String?
+  wallpaperSettings     String   @default("{\"blur\":4,\"dim\":55,\"vignette\":70}") // JSON: WallpaperSettings
+  memorySummaryOverride String?
+  parentChatId          String?
+  branchedFromMessageId String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  character         Character        @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  persona           Persona?         @relation(fields: [personaId], references: [id], onDelete: SetNull)
+  wallpaperOverride Wallpaper?       @relation(fields: [wallpaperOverrideId], references: [id], onDelete: SetNull)
+  messages          Message[]
+  memories          Memory[]
+  generatedImages   GeneratedImage[]
+
+  @@index([characterId])
+  @@index([updatedAt])
+  @@map("chats")
+}
+
+model Message {
+  id           String   @id @default(cuid())
+  chatId       String
+  role         String   // "user" | "assistant" | "system"
+  alternatives String   @default("[]") // JSON: MessageAlternative[]
+  activeIndex  Int      @default(0)
+  isPinned     Boolean  @default(false)
+  orderIndex   Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  chat            Chat             @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  generatedImages GeneratedImage[]
+
+  @@index([chatId, orderIndex])
+  @@map("messages")
+}
+
+model Memory {
+  id          String   @id @default(cuid())
+  characterId String
+  chatId      String?
+  title       String
+  content     String
+  category    String   @default("lore") // "lore" | "event" | "relationship" | "pinned"
+  keywords    String   @default("[]") // JSON: string[]
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  chat      Chat?     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([characterId])
+  @@index([chatId])
+  @@map("memories")
+}
+
+model Wallpaper {
+  id              String   @id @default(cuid())
+  name            String
+  url             String
+  isPreset        Boolean  @default(false)
+  category        String   @default("Gothic")
+  defaultBlur     Int      @default(4)
+  defaultDim      Int      @default(55)
+  defaultVignette Int      @default(70)
+  characterId     String?
+  createdAt       DateTime @default(now())
+
+  character         Character?  @relation("CharacterWallpapers", fields: [characterId], references: [id], onDelete: SetNull)
+  defaultCharacters Character[] @relation("CharacterDefaultWallpaper")
+  chats             Chat[]
+
+  @@map("wallpapers")
+}
+
+model GeneratedImage {
+  id           String   @id @default(cuid())
+  characterId  String
+  chatId       String?
+  messageId    String?
+  scenePrompt  String
+  sceneHash    String
+  imageUrl     String
+  priorImageId String?
+  provider     String   @default("mock")
+  status       String   @default("completed") // "completed" | "blocked" | "failed"
+  createdAt    DateTime @default(now())
+
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  chat      Chat?     @relation(fields: [chatId], references: [id], onDelete: SetNull)
+  message   Message?  @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@unique([characterId, sceneHash])
+  @@index([characterId, createdAt])
+  @@map("generated_images")
+}
+

@@ -1,0 +1,600 @@
+"use client";
+
+import { useState } from "react";
+import { Plus, Trash2, Upload, X } from "lucide-react";
+import {
+  DEFAULT_TONE_CONTROLS,
+  ExampleDialogue,
+  SerializedCharacter,
+  SerializedWallpaper,
+  ToneControls,
+} from "@/lib/types";
+
+interface CharacterStudioModalProps {
+  character?: SerializedCharacter | null;
+  wallpapers: SerializedWallpaper[];
+  onClose: () => void;
+  onSaved: (character: SerializedCharacter) => void;
+}
+
+export function CharacterStudioModal({
+  character,
+  wallpapers,
+  onClose,
+  onSaved,
+}: CharacterStudioModalProps) {
+  const isEditing = Boolean(character);
+
+  const [name, setName] = useState(character?.name || "");
+  const [epithet, setEpithet] = useState(character?.epithet || "");
+  const [archetype, setArchetype] = useState(character?.archetype || "Ruthless Executive");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(character?.avatarUrl ?? null);
+  const [lore, setLore] = useState(character?.lore || "");
+  const [physiqueNotes, setPhysiqueNotes] = useState(character?.physiqueNotes || "");
+  const [tagsText, setTagsText] = useState((character?.tags || []).join(", "));
+  const [greeting, setGreeting] = useState(character?.greeting || "");
+  const [exampleDialogues, setExampleDialogues] = useState<ExampleDialogue[]>(
+    character?.exampleDialogues?.length ? character.exampleDialogues : []
+  );
+  const [temperature, setTemperature] = useState(character?.temperature ?? 0.85);
+  const [verbosity, setVerbosity] = useState(character?.verbosity ?? 0.65);
+  const [toneControls, setToneControls] = useState<ToneControls>(
+    character?.toneControls || DEFAULT_TONE_CONTROLS
+  );
+  const [memorySummary, setMemorySummary] = useState(character?.memorySummary || "");
+  const [defaultWallpaperId, setDefaultWallpaperId] = useState<string>(
+    character?.defaultWallpaperId || ""
+  );
+
+  // Visual Anchor fields
+  const [stylePrompt, setStylePrompt] = useState(
+    character?.visualAnchor?.stylePrompt ||
+      "photorealistic 35mm cinema photography, modern 2026 real-world setting, natural skin texture, shallow depth of field"
+  );
+  const [physicalTraits, setPhysicalTraits] = useState(
+    character?.visualAnchor?.physicalTraits || ""
+  );
+  const [wardrobe, setWardrobe] = useState(character?.visualAnchor?.wardrobe || "");
+  const [lightingPalette, setLightingPalette] = useState(
+    character?.visualAnchor?.lightingPalette ||
+      "moody modern ambient night lighting, soft warm practical lamps, realistic shadows"
+  );
+  const [negativePrompt, setNegativePrompt] = useState(
+    character?.visualAnchor?.negativePrompt ||
+      "medieval, fantasy, crown, armor, cartoon, anime, illustration, painting, watermark"
+  );
+
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function applyArchetypeTemplate(templateId: string) {
+    if (templateId === "executive") {
+      setArchetype("Ruthless Executive");
+      setTagsText("Psychological Tension, Power Dynamics, Modern 2026, High Stakes");
+      setToneControls({ psychologicalTension: 90, visceralCombat: 45, dialogueCadence: "sharp" });
+      setLightingPalette("dark modern penthouse night, warm desk lamp, blurred city skyline");
+    } else if (templateId === "coach") {
+      setArchetype("Tough MMA Coach");
+      setTagsText("Physical Intensity, No Excuses, Modern 2026, Sparring");
+      setToneControls({ psychologicalTension: 72, visceralCombat: 92, dialogueCadence: "brutal" });
+      setLightingPalette("warm overhead gym spotlight, dark concrete walls, natural sweat");
+    } else if (templateId === "detective") {
+      setArchetype("Cold Detective");
+      setTagsText("Interrogation, Mind Games, Noir 2026, Tension");
+      setToneControls({ psychologicalTension: 88, visceralCombat: 60, dialogueCadence: "sharp" });
+      setLightingPalette("rainy street reflections, cool fluorescent shadows, moody contrast");
+    } else if (templateId === "rival") {
+      setArchetype("High-Stakes Rival");
+      setTagsText("Ambition, Confrontation, Modern Drama, Unpredictable");
+      setToneControls({ psychologicalTension: 82, visceralCombat: 55, dialogueCadence: "poetic" });
+      setLightingPalette("dimly lit private lounge, amber ambient glow, shallow depth of field");
+    }
+  }
+
+  async function handleAvatarUpload(file: File) {
+    setUploading(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+      setAvatarUrl(data.url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Avatar upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError("Character name is required.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        name: name.trim(),
+        epithet: epithet.trim(),
+        archetype: archetype.trim() || "Dark Sovereign",
+        avatarUrl,
+        lore,
+        physiqueNotes,
+        tags: tagsText
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        greeting,
+        exampleDialogues: exampleDialogues.filter(
+          (d) => d.user.trim() || d.assistant.trim()
+        ),
+        temperature,
+        verbosity,
+        toneControls,
+        memorySummary,
+        defaultWallpaperId: defaultWallpaperId || null,
+        visualAnchor: {
+          stylePrompt,
+          physicalTraits: physicalTraits || physiqueNotes,
+          wardrobe,
+          lightingPalette,
+          negativePrompt,
+        },
+      };
+
+      const url = isEditing ? `/api/characters/${character!.id}` : "/api/characters";
+      const method = isEditing ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save character");
+      onSaved(data.character);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6">
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#c5a059]/25 bg-[#121017] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <div>
+            <h2 className="font-display text-lg font-bold text-white">
+              {isEditing ? `Edit ${character!.name}` : "Create New Character"}
+            </h2>
+            <p className="text-sm text-[#a5a1b0]">
+              Realistic 2026 character builder — personality, tone controls &amp; photorealistic anchor
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[#9a91a4] transition hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 space-y-6 overflow-y-auto p-5">
+          {error && (
+            <div className="rounded-xl border border-[#c4283d]/40 bg-[#9e1b2a]/20 px-4 py-2.5 text-xs text-[#f2b5bd]">
+              {error}
+            </div>
+          )}
+
+          {!isEditing && (
+            <div className="rounded-xl border border-white/10 bg-[#16131d] p-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-[#c5a059]">
+                Quick Archetype Calibration
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {[
+                  ["executive", "Ruthless Executive"],
+                  ["coach", "Tough MMA Coach"],
+                  ["detective", "Cold Detective"],
+                  ["rival", "High-Stakes Rival"],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => applyArchetypeTemplate(id)}
+                    className="rounded-lg border border-white/10 bg-[#100e16] px-2.5 py-1 text-xs text-[#d2cad9] transition hover:border-[#c5a059]/45 hover:text-[#e6c989]"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Identity & Avatar */}
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-[120px_1fr]">
+            <div className="flex flex-col items-center gap-2">
+              <div className="h-24 w-24 overflow-hidden rounded-2xl border border-[#c5a059]/30 bg-[#0b090f]">
+                {avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={avatarUrl} alt="Avatar" className="h-full w-full object-cover" />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-xs text-[#756d80]">
+                    No Avatar
+                  </div>
+                )}
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-[#1a1622] px-2.5 py-1.5 text-xs text-[#d2cad9] transition hover:border-[#c5a059]/40">
+                <Upload className="h-3.5 w-3.5" />
+                {uploading ? "Uploading..." : "Upload"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleAvatarUpload(f);
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs text-[#9a91a4]">Name *</label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  placeholder="Vaelen, the Ash-Crowned"
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-[#9a91a4]">Title / Epithet</label>
+                <input
+                  value={epithet}
+                  onChange={(e) => setEpithet(e.target.value)}
+                  placeholder="Sovereign of the Ruined Spire"
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-[#9a91a4]">Archetype</label>
+                <input
+                  value={archetype}
+                  onChange={(e) => setArchetype(e.target.value)}
+                  placeholder="Tyrant Sovereign / Merciless Inquisitor"
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-[#9a91a4]">Default Wallpaper</label>
+                <select
+                  value={defaultWallpaperId}
+                  onChange={(e) => setDefaultWallpaperId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                >
+                  <option value="">None (Obsidian Base)</option>
+                  {wallpapers.map((wp) => (
+                    <option key={wp.id} value={wp.id}>
+                      {wp.name} ({wp.category})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+
+          {/* Tags */}
+          <div>
+            <label className="text-xs text-[#9a91a4]">
+              Power Dynamics &amp; Archetype Tags (comma-separated)
+            </label>
+            <input
+              value={tagsText}
+              onChange={(e) => setTagsText(e.target.value)}
+              placeholder="Psychological Warfare, Devotion, Brutal Combat, Court Intrigue"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+            />
+          </div>
+
+          {/* Lore & Physique */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="text-xs text-[#9a91a4]">Lore &amp; Backstory</label>
+              <textarea
+                rows={4}
+                value={lore}
+                onChange={(e) => setLore(e.target.value)}
+                placeholder="History, court politics, vows, temperament..."
+                className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-[#9a91a4]">Physique &amp; Presence Notes</label>
+              <textarea
+                rows={4}
+                value={physiqueNotes}
+                onChange={(e) => setPhysiqueNotes(e.target.value)}
+                placeholder="Stature, scars, bearing, voice, signature attire..."
+                className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+              />
+            </div>
+          </div>
+
+          {/* Greeting & Memory Summary */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="text-xs text-[#9a91a4]">
+                Opening Greeting (supports optional [scene: ...] tag)
+              </label>
+              <textarea
+                rows={4}
+                value={greeting}
+                onChange={(e) => setGreeting(e.target.value)}
+                placeholder="The iron doors seal behind you..."
+                className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-[#9a91a4]">Character Memory Summary</label>
+              <textarea
+                rows={4}
+                value={memorySummary}
+                onChange={(e) => setMemorySummary(e.target.value)}
+                placeholder="Persistent summary injected into every roleplay prompt..."
+                className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+              />
+            </div>
+          </div>
+
+          {/* Content Intensity / Tone Controls & Generation Sliders */}
+          <section className="rounded-2xl border border-[#c5a059]/20 bg-[#16131d] p-4">
+            <h3 className="font-display text-sm font-semibold text-[#e6c989]">
+              Content Intensity, Tone Controls &amp; Sampling
+            </h3>
+            <p className="mt-0.5 text-[11px] text-[#9a91a4]">
+              Authored dark fantasy roleplay framing — degrades gracefully if an upstream provider
+              filters a turn.
+            </p>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#c8c0d0]">Psychological Tension</span>
+                  <span className="text-[#c5a059]">{toneControls.psychologicalTension}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={toneControls.psychologicalTension}
+                  onChange={(e) =>
+                    setToneControls((t) => ({
+                      ...t,
+                      psychologicalTension: Number(e.target.value),
+                    }))
+                  }
+                  className="mt-1 w-full accent-[#9e1b2a]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#c8c0d0]">Visceral Combat Detail</span>
+                  <span className="text-[#c5a059]">{toneControls.visceralCombat}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={toneControls.visceralCombat}
+                  onChange={(e) =>
+                    setToneControls((t) => ({
+                      ...t,
+                      visceralCombat: Number(e.target.value),
+                    }))
+                  }
+                  className="mt-1 w-full accent-[#9e1b2a]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#c8c0d0]">Temperature</span>
+                  <span className="text-[#c5a059]">{temperature.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1.4}
+                  step={0.05}
+                  value={temperature}
+                  onChange={(e) => setTemperature(Number(e.target.value))}
+                  className="mt-1 w-full accent-[#c5a059]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#c8c0d0]">Verbosity</span>
+                  <span className="text-[#c5a059]">{Math.round(verbosity * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={verbosity}
+                  onChange={(e) => setVerbosity(Number(e.target.value))}
+                  className="mt-1 w-full accent-[#c5a059]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs text-[#c8c0d0]">Dialogue Cadence</label>
+                <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(["archaic", "sharp", "poetic", "brutal"] as const).map((cadence) => (
+                    <button
+                      type="button"
+                      key={cadence}
+                      onClick={() =>
+                        setToneControls((t) => ({ ...t, dialogueCadence: cadence }))
+                      }
+                      className={`rounded-lg border py-1.5 text-xs font-medium capitalize transition ${
+                        toneControls.dialogueCadence === cadence
+                          ? "border-[#c5a059] bg-[#c5a059]/15 text-[#e6c989]"
+                          : "border-white/10 bg-[#121018] text-[#9a91a4] hover:text-white"
+                      }`}
+                    >
+                      {cadence}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Visual Anchor */}
+          <section className="rounded-2xl border border-white/10 bg-[#15121c] p-4">
+            <h3 className="font-display text-sm font-semibold text-[#ece7df]">
+              Visual Anchor (In-Between Scene Consistency)
+            </h3>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs text-[#9a91a4]">Art Style Prompt</label>
+                <input
+                  value={stylePrompt}
+                  onChange={(e) => setStylePrompt(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-xs text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-[#9a91a4]">Lighting &amp; Color Palette</label>
+                <input
+                  value={lightingPalette}
+                  onChange={(e) => setLightingPalette(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-xs text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-[#9a91a4]">Physical Traits Anchor</label>
+                <input
+                  value={physicalTraits}
+                  onChange={(e) => setPhysicalTraits(e.target.value)}
+                  placeholder="Distinctive facial features, build, hair, scars..."
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-xs text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-[#9a91a4]">Wardrobe Anchor</label>
+                <input
+                  value={wardrobe}
+                  onChange={(e) => setWardrobe(e.target.value)}
+                  placeholder="Blackened plate, velvet mantle, iron crown..."
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-xs text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs text-[#9a91a4]">Negative Prompt</label>
+                <input
+                  value={negativePrompt}
+                  onChange={(e) => setNegativePrompt(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-xs text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Example Dialogues */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-sm font-semibold text-[#ece7df]">
+                Example Dialogue Pairs
+              </h3>
+              <button
+                type="button"
+                onClick={() =>
+                  setExampleDialogues((prev) => [...prev, { user: "", assistant: "" }])
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#1a1622] px-2.5 py-1 text-xs text-[#d2cad9] hover:border-[#c5a059]/40"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Pair
+              </button>
+            </div>
+            {exampleDialogues.map((pair, idx) => (
+              <div
+                key={idx}
+                className="space-y-2 rounded-xl border border-white/10 bg-[#16131d] p-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] uppercase tracking-wider text-[#9a91a4]">
+                    Exchange #{idx + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExampleDialogues((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="text-[#9a91a4] hover:text-[#c4283d]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <input
+                  value={pair.user}
+                  onChange={(e) =>
+                    setExampleDialogues((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, user: e.target.value } : item
+                      )
+                    )
+                  }
+                  placeholder="User line..."
+                  className="w-full rounded-lg border border-white/10 bg-[#110f17] px-3 py-1.5 text-xs text-[#ece7df] outline-none"
+                />
+                <textarea
+                  rows={2}
+                  value={pair.assistant}
+                  onChange={(e) =>
+                    setExampleDialogues((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, assistant: e.target.value } : item
+                      )
+                    )
+                  }
+                  placeholder="Character response..."
+                  className="w-full rounded-lg border border-white/10 bg-[#110f17] px-3 py-1.5 text-xs text-[#ece7df] outline-none"
+                />
+              </div>
+            ))}
+          </section>
+        </form>
+
+        <div className="flex items-center justify-end gap-2 border-t border-white/10 bg-[#100e15] px-5 py-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-white/10 px-4 py-2 text-xs font-medium text-[#b7afbf] hover:bg-white/5"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSubmit}
+            disabled={saving}
+            className="rounded-xl bg-[#9e1b2a] px-5 py-2 text-xs font-medium text-[#ece7df] shadow-lg shadow-[#9e1b2a]/25 transition hover:bg-[#b82234] disabled:opacity-50"
+          >
+            {saving ? "Saving..." : isEditing ? "Save Changes" : "Create Character"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
