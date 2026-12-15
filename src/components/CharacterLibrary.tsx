@@ -108,7 +108,7 @@ export function CharacterLibrary({
             <button
               onClick={onLoadPresets}
               className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d4af63]/40 bg-black/50 px-4 py-3 text-sm font-medium text-[#f0d8a8] backdrop-blur-sm transition hover:bg-[#d4af63]/20"
-              title="Insert preset characters (Kowsalya, Marcus, Elena)"
+              title="Insert preset characters (Kowsalya, Sangeetha, Sita, Sushmitha)"
             >
               <Sparkles className="h-4 w-4" />
               Load Presets
