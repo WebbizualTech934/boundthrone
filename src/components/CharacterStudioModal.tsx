@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2, Upload, X } from "lucide-react";
-import { fileToDataUrl, generateId } from "@/lib/client/store";
+import { Image as ImageIcon, Plus, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { ClientAIConfig, fileToDataUrl, generateId } from "@/lib/client/store";
 import {
   DEFAULT_TONE_CONTROLS,
   ExampleDialogue,
@@ -14,13 +14,15 @@ import {
 interface CharacterStudioModalProps {
   character?: SerializedCharacter | null;
   wallpapers: SerializedWallpaper[];
+  aiConfig: ClientAIConfig;
   onClose: () => void;
-  onSaved: (character: SerializedCharacter) => void;
+  onSaved: (character: SerializedCharacter, createdWallpaper?: SerializedWallpaper) => void;
 }
 
 export function CharacterStudioModal({
   character,
   wallpapers,
+  aiConfig,
   onClose,
   onSaved,
 }: CharacterStudioModalProps) {
@@ -46,6 +48,12 @@ export function CharacterStudioModal({
   const [defaultWallpaperId, setDefaultWallpaperId] = useState<string>(
     character?.defaultWallpaperId || ""
   );
+  const [wallpaperPrompt, setWallpaperPrompt] = useState("");
+  const [generatedWallpaper, setGeneratedWallpaper] = useState<SerializedWallpaper | null>(
+    null
+  );
+  const [generatingWp, setGeneratingWp] = useState(false);
+  const [wpNote, setWpNote] = useState<string | null>(null);
 
   // Visual Anchor fields
   const [stylePrompt, setStylePrompt] = useState(
@@ -75,21 +83,82 @@ export function CharacterStudioModal({
       setTagsText("Psychological Tension, Power Dynamics, Modern 2026, High Stakes");
       setToneControls({ psychologicalTension: 90, visceralCombat: 45, dialogueCadence: "sharp" });
       setLightingPalette("dark modern penthouse night, warm desk lamp, blurred city skyline");
+      setWallpaperPrompt("Dark modern luxury penthouse office at night with rain on floor-to-ceiling windows overlooking city skyline");
+      setDefaultWallpaperId("preset-penthouse-night");
     } else if (templateId === "coach") {
       setArchetype("Tough MMA Coach");
       setTagsText("Physical Intensity, No Excuses, Modern 2026, Sparring");
       setToneControls({ psychologicalTension: 72, visceralCombat: 92, dialogueCadence: "brutal" });
       setLightingPalette("warm overhead gym spotlight, dark concrete walls, natural sweat");
+      setWallpaperPrompt("Dimly lit underground concrete boxing and MMA gym at night with warm overhead tungsten spotlight");
+      setDefaultWallpaperId("preset-midnight-gym");
     } else if (templateId === "detective") {
       setArchetype("Cold Detective");
       setTagsText("Interrogation, Mind Games, Noir 2026, Tension");
       setToneControls({ psychologicalTension: 88, visceralCombat: 60, dialogueCadence: "sharp" });
       setLightingPalette("rainy street reflections, cool fluorescent shadows, moody contrast");
+      setWallpaperPrompt("Rain-slicked downtown city street at 2 AM with amber streetlights and dark moody reflections");
+      setDefaultWallpaperId("preset-rainy-street");
     } else if (templateId === "rival") {
       setArchetype("High-Stakes Rival");
       setTagsText("Ambition, Confrontation, Modern Drama, Unpredictable");
       setToneControls({ psychologicalTension: 82, visceralCombat: 55, dialogueCadence: "poetic" });
       setLightingPalette("dimly lit private lounge, amber ambient glow, shallow depth of field");
+      setWallpaperPrompt("Dark modern walnut and leather private executive lounge at night with warm low desk lamp glow");
+      setDefaultWallpaperId("preset-private-lounge");
+    }
+  }
+
+  async function generateWallpaperWithGemini(promptText: string, charName: string): Promise<SerializedWallpaper | null> {
+    const trimmed = promptText.trim();
+    if (!trimmed) return null;
+    setGeneratingWp(true);
+    setWpNote(null);
+    try {
+      const res = await fetch("/api/ai/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characterName: charName || "Environment",
+          scenePrompt: trimmed,
+          visualAnchor: {
+            stylePrompt:
+              "photorealistic 35mm cinema photography, real-world 2026 environment, 16:9 wide shot, crisp natural textures, no text",
+            lightingPalette,
+            negativePrompt,
+          },
+          aiConfig,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWpNote(
+          data.error ||
+            "Gemini image quota unavailable—selected a preset backdrop instead."
+        );
+        return null;
+      }
+      const createdWp: SerializedWallpaper = {
+        id: generateId("wp"),
+        name: `${charName || "Character"} — Backdrop`,
+        url: data.imageUrl,
+        isPreset: false,
+        category: "Gemini AI",
+        defaultBlur: 3,
+        defaultDim: 52,
+        defaultVignette: 66,
+        characterId: null,
+        createdAt: new Date().toISOString(),
+      };
+      setGeneratedWallpaper(createdWp);
+      setDefaultWallpaperId(createdWp.id);
+      setWpNote("Gemini AI wallpaper generated and linked automatically!");
+      return createdWp;
+    } catch {
+      setWpNote("Could not reach Gemini image API—using selected preset backdrop.");
+      return null;
+    } finally {
+      setGeneratingWp(false);
     }
   }
 
@@ -118,6 +187,27 @@ export function CharacterStudioModal({
     try {
       const now = new Date().toISOString();
       const charId = isEditing ? character!.id : generateId("char");
+
+      // Automatically generate & attach Gemini AI wallpaper if a prompt was entered and not yet generated
+      let finalWallpaper = generatedWallpaper;
+      let finalWallpaperId = defaultWallpaperId || null;
+
+      if (!finalWallpaper && wallpaperPrompt.trim()) {
+        const autoWp = await generateWallpaperWithGemini(wallpaperPrompt, name.trim());
+        if (autoWp) {
+          finalWallpaper = { ...autoWp, characterId: charId };
+          finalWallpaperId = autoWp.id;
+        }
+      } else if (finalWallpaper) {
+        finalWallpaper = { ...finalWallpaper, characterId: charId };
+        finalWallpaperId = finalWallpaper.id;
+      }
+
+      // Ensure every character gets a crisp photorealistic backdrop by default
+      if (!finalWallpaperId && wallpapers.length > 0) {
+        finalWallpaperId = wallpapers[0].id;
+      }
+
       const savedCharacter: SerializedCharacter = {
         id: charId,
         name: name.trim(),
@@ -138,7 +228,7 @@ export function CharacterStudioModal({
         verbosity,
         toneControls,
         memorySummary,
-        defaultWallpaperId: defaultWallpaperId || null,
+        defaultWallpaperId: finalWallpaperId,
         forkedFromId: character?.forkedFromId ?? null,
         createdAt: character?.createdAt || now,
         updatedAt: now,
@@ -155,7 +245,7 @@ export function CharacterStudioModal({
         },
       };
 
-      onSaved(savedCharacter);
+      onSaved(savedCharacter, finalWallpaper ?? undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -288,6 +378,53 @@ export function CharacterStudioModal({
                 </select>
               </div>
             </div>
+          </section>
+
+          {/* Gemini AI Wallpaper & Background Auto-Generator */}
+          <section className="rounded-2xl border border-[#d4af63]/30 bg-gradient-to-br from-[#191622] to-[#13131b] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
+                  <Sparkles className="h-4 w-4 text-[#d4af63]" />
+                  Gemini AI Wallpaper &amp; Chat Background
+                </h3>
+                <p className="mt-0.5 text-xs text-[#a5a1b0]">
+                  Describe their setting—automatically generates &amp; attaches as their chat
+                  wallpaper and profile background when saved.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!wallpaperPrompt.trim() || generatingWp}
+                onClick={() => generateWallpaperWithGemini(wallpaperPrompt, name.trim())}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4af63]/40 bg-[#d4af63]/15 px-3 py-1.5 text-xs font-medium text-[#f0d8a8] transition hover:bg-[#d4af63]/25 disabled:opacity-45"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                {generatingWp ? "Generating..." : "Generate Preview"}
+              </button>
+            </div>
+
+            <input
+              value={wallpaperPrompt}
+              onChange={(e) => setWallpaperPrompt(e.target.value)}
+              placeholder="e.g. Rainy 42nd-floor Manhattan penthouse overlooking city lights at night..."
+              className="mt-3 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3.5 py-2.5 text-sm text-white placeholder-[#787385] outline-none focus:border-[#d4af63]/55"
+            />
+
+            {wpNote && (
+              <p className="mt-2 text-xs text-[#f0d8a8]">{wpNote}</p>
+            )}
+
+            {generatedWallpaper && (
+              <div className="mt-3 overflow-hidden rounded-xl border border-[#d4af63]/35 bg-black">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={generatedWallpaper.url}
+                  alt="Generated character wallpaper"
+                  className="aspect-video max-h-40 w-full object-cover"
+                />
+              </div>
+            )}
           </section>
 
           {/* Tags */}

@@ -248,11 +248,19 @@ export function BoundThroneApp() {
     }
   }
 
-  function handleSaveCharacter(saved: SerializedCharacter) {
+  function handleSaveCharacter(
+    saved: SerializedCharacter,
+    createdWallpaper?: SerializedWallpaper
+  ) {
     updateWorkspace((prev) => {
       const exists = prev.characters.some((c) => c.id === saved.id);
+      const nextWallpapers =
+        createdWallpaper && !prev.wallpapers.some((w) => w.id === createdWallpaper.id)
+          ? [createdWallpaper, ...prev.wallpapers]
+          : prev.wallpapers;
       return {
         ...prev,
+        wallpapers: nextWallpapers,
         characters: exists
           ? prev.characters.map((c) => (c.id === saved.id ? saved : c))
           : [saved, ...prev.characters],
@@ -922,6 +930,7 @@ export function BoundThroneApp() {
         <CharacterStudioModal
           character={editingCharacter}
           wallpapers={workspace.wallpapers}
+          aiConfig={workspace.aiConfig}
           onClose={() => {
             setStudioOpen(false);
             setEditingCharacter(null);
