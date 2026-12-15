@@ -349,6 +349,19 @@ export function BoundThroneApp() {
     });
   }
 
+  function handleDeleteAllPresetCharacters() {
+    updateWorkspace((prev) => {
+      const presetIds = new Set(
+        prev.characters.filter((c) => c.id.startsWith("preset-")).map((c) => c.id)
+      );
+      return {
+        ...prev,
+        characters: prev.characters.filter((c) => !presetIds.has(c.id)),
+        chats: prev.chats.filter((ch) => !presetIds.has(ch.characterId)),
+      };
+    });
+  }
+
   function handleDeleteChat(chatId: string) {
     updateWorkspace((prev) => ({
       ...prev,
@@ -716,6 +729,7 @@ export function BoundThroneApp() {
               setStudioOpen(true);
             }}
             onLoadPresets={handleLoadPresetCharacters}
+            onDeleteAllPresets={handleDeleteAllPresetCharacters}
           />
         ) : view === "profile" && profileChar ? (
           <CharacterProfileView

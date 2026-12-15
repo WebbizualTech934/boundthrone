@@ -119,11 +119,14 @@ export function CharacterStudioModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          characterName: charName || "Environment",
+          characterName: charName || "Character",
           scenePrompt: trimmed,
           visualAnchor: {
             stylePrompt:
-              "photorealistic 35mm cinema photography, real-world 2026 environment, 16:9 wide shot, crisp natural textures, no text",
+              stylePrompt ||
+              "photorealistic 35mm cinema photography, modern 2026 real-world scene showing the character in frame, natural realistic skin texture",
+            physicalTraits: physicalTraits || physiqueNotes || `${charName || "character"} (${archetype})`,
+            wardrobe: wardrobe || "",
             lightingPalette,
             negativePrompt,
           },

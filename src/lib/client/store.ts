@@ -338,15 +338,10 @@ export function createEmptyWorkspace(): WorkspaceState {
 
 export function normalizeWorkspace(raw: Partial<WorkspaceState> | null | undefined): WorkspaceState {
   if (!raw) return createEmptyWorkspace();
-  const existingIds = new Set((raw.wallpapers || []).map((w) => w.id));
-  const mergedWallpapers = [
-    ...(raw.wallpapers || []),
-    ...PRESET_WALLPAPERS.filter((p) => !existingIds.has(p.id)),
-  ];
   return {
     ...createEmptyWorkspace(),
     ...raw,
-    wallpapers: mergedWallpapers,
+    wallpapers: Array.isArray(raw.wallpapers) ? raw.wallpapers : [...PRESET_WALLPAPERS],
     aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
   };
 }
@@ -432,18 +427,7 @@ export async function loadWorkspace(): Promise<WorkspaceState> {
       await saveWorkspace(fresh);
       return fresh;
     }
-    // Ensure presets always exist alongside custom wallpapers
-    const existingIds = new Set((raw.wallpapers || []).map((w) => w.id));
-    const mergedWallpapers = [
-      ...(raw.wallpapers || []),
-      ...PRESET_WALLPAPERS.filter((p) => !existingIds.has(p.id)),
-    ];
-    return {
-      ...createEmptyWorkspace(),
-      ...raw,
-      wallpapers: mergedWallpapers,
-      aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
-    };
+    return normalizeWorkspace(raw);
   } catch {
     return createEmptyWorkspace();
   }

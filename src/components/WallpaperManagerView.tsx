@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Image as ImageIcon, Sparkles, Trash2, Upload } from "lucide-react";
-import { ClientAIConfig, fileToDataUrl, generateId } from "@/lib/client/store";
+import { Check, Image as ImageIcon, Pencil, Sparkles, Trash2, Upload } from "lucide-react";
+import { ClientAIConfig, PRESET_WALLPAPERS, fileToDataUrl, generateId } from "@/lib/client/store";
 import { SerializedCharacter, SerializedWallpaper } from "@/lib/types";
 
 interface WallpaperManagerViewProps {
@@ -40,6 +40,8 @@ export function WallpaperManagerView({
     wallpapers[0] || null
   );
   const [assignCharId, setAssignCharId] = useState<string>(characters[0]?.id || "");
+  const [selectedCharForAi, setSelectedCharForAi] = useState<string>(characters[0]?.id || "");
+  const [editingWpId, setEditingWpId] = useState<string | null>(null);
   const [assignedNotice, setAssignedNotice] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,12 +53,24 @@ export function WallpaperManagerView({
     setError(null);
     setAiNotice(null);
     try {
+      const targetChar = characters.find((c) => c.id === selectedCharForAi) || null;
       const res = await fetch("/api/ai/image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          characterName: "Environment",
+          characterName: targetChar ? targetChar.name : "Character",
           scenePrompt: aiPrompt.trim(),
+          visualAnchor: targetChar
+            ? {
+                stylePrompt:
+                  targetChar.visualAnchor?.stylePrompt ||
+                  "photorealistic 35mm cinema photography showing the character visibly in the scene",
+                physicalTraits:
+                  targetChar.visualAnchor?.physicalTraits || targetChar.physiqueNotes || targetChar.name,
+                wardrobe: targetChar.visualAnchor?.wardrobe || "",
+                lightingPalette: targetChar.visualAnchor?.lightingPalette || "",
+              }
+            : null,
           aiConfig,
         }),
       });
@@ -66,15 +80,16 @@ export function WallpaperManagerView({
       const created: SerializedWallpaper = {
         id: generateId("wp"),
         name:
-          aiPrompt.trim().slice(0, 42) +
-          (aiPrompt.trim().length > 42 ? "..." : ""),
+          (targetChar ? `${targetChar.name} — ` : "") +
+          aiPrompt.trim().slice(0, 34) +
+          (aiPrompt.trim().length > 34 ? "..." : ""),
         url: data.imageUrl,
         isPreset: false,
         category: "Gemini AI",
         defaultBlur: blur,
         defaultDim: dim,
         defaultVignette: vignette,
-        characterId: null,
+        characterId: targetChar?.id ?? null,
         createdAt: new Date().toISOString(),
       };
       onWallpapersChange([created, ...wallpapers]);
@@ -118,10 +133,67 @@ export function WallpaperManagerView({
     }
   }
 
+  async function handleReplaceWallpaperImage(wpId: string, file: File) {
+    setUploading(true);
+    setError(null);
+    try {
+      const dataUrl = await fileToDataUrl(file, 1600);
+      const next = wallpapers.map((w) => (w.id === wpId ? { ...w, url: dataUrl } : w));
+      onWallpapersChange(next);
+      const updated = next.find((w) => w.id === wpId) || null;
+      if (updated) setPreviewWp(updated);
+      setAssignedNotice("Wallpaper image updated!");
+      setTimeout(() => setAssignedNotice(null), 2400);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to replace image");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function handleSaveWallpaperEdits() {
+    if (!editingWpId) return;
+    const next = wallpapers.map((w) =>
+      w.id === editingWpId
+        ? {
+            ...w,
+            name: name.trim() || w.name,
+            category: category.trim() || w.category,
+            defaultBlur: blur,
+            defaultDim: dim,
+            defaultVignette: vignette,
+          }
+        : w
+    );
+    onWallpapersChange(next);
+    const updated = next.find((w) => w.id === editingWpId) || null;
+    if (updated) setPreviewWp(updated);
+    setEditingWpId(null);
+    setName("");
+    setAssignedNotice("Wallpaper changes saved!");
+    setTimeout(() => setAssignedNotice(null), 2400);
+  }
+
+  function handleDeleteAllPresets() {
+    const next = wallpapers.filter((w) => !w.isPreset);
+    onWallpapersChange(next);
+    if (previewWp?.isPreset) setPreviewWp(next[0] || null);
+  }
+
+  function handleLoadPresetWallpapers() {
+    const existingIds = new Set(wallpapers.map((w) => w.id));
+    const toAdd = PRESET_WALLPAPERS.filter((p) => !existingIds.has(p.id));
+    if (toAdd.length === 0) return;
+    const next = [...wallpapers, ...toAdd];
+    onWallpapersChange(next);
+    if (!previewWp) setPreviewWp(next[0] || null);
+  }
+
   async function handleDelete(id: string) {
     const next = wallpapers.filter((w) => w.id !== id);
     onWallpapersChange(next);
     if (previewWp?.id === id) setPreviewWp(next[0] || null);
+    if (editingWpId === id) setEditingWpId(null);
   }
 
   return (
@@ -154,10 +226,25 @@ export function WallpaperManagerView({
         </div>
 
         <div className="mt-3 flex flex-col gap-2.5 sm:flex-row">
+          {characters.length > 0 && (
+            <select
+              value={selectedCharForAi}
+              onChange={(e) => setSelectedCharForAi(e.target.value)}
+              className="rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-3 text-sm text-white outline-none focus:border-[#d4af63]/55 sm:w-48"
+              title="Feature this character in the generated wallpaper scene"
+            >
+              <option value="">Any / Scene Only</option>
+              {characters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  Show: {c.name}
+                </option>
+              ))}
+            </select>
+          )}
           <input
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
-            placeholder="Describe a real-world 2026 scene (e.g. rainy glass apartment overlooking downtown at midnight)..."
+            placeholder="Describe the scene with the girl/boy (e.g. standing in a gym at sunset)..."
             className="flex-1 rounded-xl border border-white/12 bg-[#0e0e15] px-4 py-3 text-[15px] text-white placeholder-[#7f7a8c] outline-none focus:border-[#d4af63]/55"
           />
           <button
@@ -336,25 +423,79 @@ export function WallpaperManagerView({
             </div>
           </div>
 
-          <label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15">
-            <Upload className="h-4 w-4" />
-            {uploading ? "Uploading..." : "Upload Custom Photo"}
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleUpload}
-            />
-          </label>
+          <div className="mt-4 flex flex-col gap-2">
+            {editingWpId && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveWallpaperEdits}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#b82235] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#cf283d]"
+                >
+                  <Check className="h-4 w-4" /> Save Wallpaper Changes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingWpId(null);
+                    setName("");
+                  }}
+                  className="rounded-xl border border-white/15 px-3 py-2.5 text-sm text-[#c9c5d3]"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15">
+              <Upload className="h-4 w-4" />
+              {uploading
+                ? "Uploading..."
+                : editingWpId
+                ? "Replace Selected Wallpaper Photo"
+                : "Upload Custom Photo"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  if (editingWpId) {
+                    void handleReplaceWallpaperImage(editingWpId, f);
+                    e.target.value = "";
+                  } else {
+                    void handleUpload(e);
+                  }
+                }}
+              />
+            </label>
+          </div>
         </div>
       </div>
 
       {/* Wallpaper Grid */}
       <div className="mt-7">
-        <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold uppercase tracking-wider text-[#d4af63]">
-          <ImageIcon className="h-4 w-4" />
-          Photorealistic Presets &amp; Saved Wallpapers ({wallpapers.length})
-        </h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-display text-sm font-semibold uppercase tracking-wider text-[#d4af63]">
+            <ImageIcon className="h-4 w-4" />
+            All Wallpapers — Editable &amp; Deletable ({wallpapers.length})
+          </h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLoadPresetWallpapers}
+              className="rounded-lg border border-[#d4af63]/35 bg-[#d4af63]/10 px-3 py-1.5 text-xs font-medium text-[#f0d8a8] hover:bg-[#d4af63]/20"
+            >
+              Load Presets
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteAllPresets}
+              className="rounded-lg border border-[#d62d44]/35 bg-[#b82235]/15 px-3 py-1.5 text-xs font-medium text-[#f2b5bd] hover:bg-[#b82235]/30"
+            >
+              Delete All Presets
+            </button>
+          </div>
+        </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {wallpapers.map((wp) => (
             <div
@@ -384,23 +525,39 @@ export function WallpaperManagerView({
                   </span>
                 )}
               </div>
-              <div className="flex items-center justify-between p-3">
+              <div className="flex items-center justify-between gap-1 p-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-white">{wp.name}</p>
                   <p className="text-xs text-[#a5a1b0]">{wp.category}</p>
                 </div>
-                {!wp.isPreset && (
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPreviewWp(wp);
+                      setEditingWpId(wp.id);
+                      setName(wp.name);
+                      setCategory(wp.category);
+                      setBlur(wp.defaultBlur);
+                      setDim(wp.defaultDim);
+                      setVignette(wp.defaultVignette);
+                    }}
+                    className="rounded-lg p-1.5 text-[#a5a1b0] hover:bg-white/10 hover:text-white"
+                    title="Edit or replace wallpaper"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       handleDelete(wp.id);
                     }}
                     className="rounded-lg p-1.5 text-[#a5a1b0] hover:bg-[#b82235]/20 hover:text-[#f2b5bd]"
-                    title="Delete custom wallpaper"
+                    title="Delete wallpaper"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
-                )}
+                </div>
               </div>
             </div>
           ))}

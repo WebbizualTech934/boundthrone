@@ -39,13 +39,33 @@ async function refinePromptWithGeminiText(
   model: string,
   rawPrompt: string,
   characterName: string,
-  styleHint?: string
+  anchor?: {
+    stylePrompt?: string;
+    physicalTraits?: string;
+    wardrobe?: string;
+    lightingPalette?: string;
+  } | null
 ): Promise<string> {
-  if (!apiKey) return rawPrompt;
+  const personContext = [
+    characterName && characterName !== "Environment" ? `Subject: ${characterName}` : "",
+    anchor?.physicalTraits ? `Appearance: ${anchor.physicalTraits}` : "",
+    anchor?.wardrobe ? `Wearing: ${anchor.wardrobe}` : "",
+  ]
+    .filter(Boolean)
+    .join(". ");
+
+  const fallback = [personContext, rawPrompt].filter(Boolean).join(", ");
+  if (!apiKey) return fallback;
+
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model || "gemini-3.5-flash-lite"
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const includePersonInstruction =
+      personContext.length > 0
+        ? `Clearly show the person (${personContext}) visibly in the scene with realistic face, expression, and body language.`
+        : "";
 
     const res = await fetch(url, {
       method: "POST",
@@ -55,22 +75,22 @@ async function refinePromptWithGeminiText(
           {
             parts: [
               {
-                text: `Rewrite this into one concise, vivid photorealistic 35mm photography image prompt (max 35 words, modern 2026 real-world look, no text, no watermarks). Subject: ${characterName}. Style: ${
-                  styleHint || "photorealistic 35mm cinema still, moody realistic lighting"
+                text: `Rewrite this into one concise, vivid photorealistic 35mm cinema photography prompt (max 42 words, modern 2026 real-world look, no text, no watermarks). ${includePersonInstruction} Style: ${
+                  anchor?.stylePrompt || "photorealistic 35mm cinema still, moody realistic lighting"
                 }. Scene: ${rawPrompt}`,
               },
             ],
           },
         ],
-        generationConfig: { temperature: 0.5, maxOutputTokens: 80 },
+        generationConfig: { temperature: 0.5, maxOutputTokens: 95 },
       }),
     });
-    if (!res.ok) return rawPrompt;
+    if (!res.ok) return fallback;
     const data = await res.json();
     const refined = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return refined && refined.length > 8 ? refined.replace(/\n+/g, " ").slice(0, 260) : rawPrompt;
+    return refined && refined.length > 8 ? refined.replace(/\n+/g, " ").slice(0, 280) : fallback;
   } catch {
-    return rawPrompt;
+    return fallback;
   }
 }
 
@@ -164,7 +184,7 @@ export async function POST(req: Request) {
       chatModel,
       body.scenePrompt,
       body.characterName,
-      anchor?.stylePrompt
+      anchor
     );
 
     const seed = Number.parseInt(sceneHash.slice(0, 7), 16) % 999999;
