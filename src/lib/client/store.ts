@@ -27,6 +27,7 @@ export interface ClientAIConfig {
 export interface WorkspaceState {
   version: number;
   updatedAt?: string;
+  presetsInitialized?: boolean;
   characters: SerializedCharacter[];
   chats: SerializedChat[];
   personas: SerializedPersona[];
@@ -324,8 +325,9 @@ export function createDefaultWorkspace(): WorkspaceState {
 
 export function createEmptyWorkspace(): WorkspaceState {
   return {
-    version: 2,
+    version: 3,
     updatedAt: "",
+    presetsInitialized: true,
     characters: [],
     chats: [],
     personas: [],
@@ -337,11 +339,38 @@ export function createEmptyWorkspace(): WorkspaceState {
 }
 
 export function normalizeWorkspace(raw: Partial<WorkspaceState> | null | undefined): WorkspaceState {
-  if (!raw) return createEmptyWorkspace();
+  if (!raw) return createDefaultWorkspace();
+  const baseChars = Array.isArray(raw.characters) ? raw.characters : [];
+  const baseWps = Array.isArray(raw.wallpapers) ? raw.wallpapers : [...PRESET_WALLPAPERS];
+
+  // Auto-seed the 4 official presets once for existing v2 workspaces (without overwriting user edits/deletions afterward)
+  if (raw.presetsInitialized !== true) {
+    const existingCharIds = new Set(baseChars.map((c) => c.id));
+    const existingCharNames = new Set(baseChars.map((c) => c.name.toLowerCase()));
+    const missingChars = PRESET_CHARACTERS.filter(
+      (p) => !existingCharIds.has(p.id) && !existingCharNames.has(p.name.toLowerCase())
+    );
+    const existingWpIds = new Set(baseWps.map((w) => w.id));
+    const missingWps = PRESET_WALLPAPERS.filter((w) => !existingWpIds.has(w.id));
+
+    return {
+      ...createEmptyWorkspace(),
+      ...raw,
+      version: 3,
+      presetsInitialized: true,
+      characters: [...baseChars, ...missingChars],
+      wallpapers: [...baseWps, ...missingWps],
+      aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
+    };
+  }
+
   return {
     ...createEmptyWorkspace(),
     ...raw,
-    wallpapers: Array.isArray(raw.wallpapers) ? raw.wallpapers : [...PRESET_WALLPAPERS],
+    version: 3,
+    presetsInitialized: true,
+    characters: baseChars,
+    wallpapers: baseWps,
     aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
   };
 }
@@ -423,11 +452,15 @@ export async function loadWorkspace(): Promise<WorkspaceState> {
       req.onerror = () => resolve(undefined);
     });
     if (!raw) {
-      const fresh = createEmptyWorkspace();
+      const fresh = createDefaultWorkspace();
       await saveWorkspace(fresh);
       return fresh;
     }
-    return normalizeWorkspace(raw);
+    const normalized = normalizeWorkspace(raw);
+    if (raw.presetsInitialized !== true) {
+      await saveWorkspace(normalized);
+    }
+    return normalized;
   } catch {
     return createEmptyWorkspace();
   }
