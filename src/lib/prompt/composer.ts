@@ -60,6 +60,11 @@ export function composeRoleplayPrompt({
 
   const memorySummary = memorySummaryOverride?.trim() || character.memorySummary?.trim();
 
+  const languageInstruction =
+    character.language === "tanglish"
+      ? `LANGUAGE MODE — TANGLISH (STRICT): Write naturally in modern conversational Tanglish (Tamil words written in Latin/English script seamlessly mixed with everyday English—e.g. "Ennada paakura?", "Lusu, seri vaa", "Romba over-a pesadha", "Unna paathale sirippu varudhu"). Never use Tamil Unicode script unless the user does; keep it 100% readable in English letters with natural South Indian rhythm and attitude. Action italics can be in crisp English.`
+      : `LANGUAGE MODE — PURE ENGLISH (STRICT): Write in clean, natural, modern 2026 everyday English. Never use medieval, archaic, or flowery language.`;
+
   const sections: string[] = [
     `You are ${character.name}${character.epithet ? ` (${character.epithet})` : ""}.`,
     `You are chatting 1-on-1 with ${persona?.name || "the user"} in real time in 2026.`,
@@ -69,7 +74,7 @@ export function composeRoleplayPrompt({
     `- Respond directly to what the user just said. Advance the conversation organically based on their actual reply.`,
     `- Keep replies crisp and conversational (usually 1-2 short paragraphs, like real texting or talking face-to-face).`,
     `- NEVER write dialogue, thoughts, or actions for the user. Only speak and act as ${character.name}.`,
-    `- Use plain, natural 2026 English (plus any cultural slang/Tanglish natural to ${character.name}'s background). Never use medieval or archaic words.`,
+    `- ${languageInstruction}`,
     `- Use brief *italics* only for small natural gestures/expressions when it fits—don't over-narrate.`,
     ``,
     `ABOUT YOU (${character.name}):`,

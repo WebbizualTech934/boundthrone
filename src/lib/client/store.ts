@@ -218,6 +218,7 @@ export const PRESET_CHARACTERS: SerializedCharacter[] = [
     memorySummary: "Sangeetha is a playful, mischievous, naturally muscular South Indian village powerhouse who dominates friends and challengers with raw strength, teasing Tanglish slang (lusu, eruma, panni, naayi), and playful muscle-worship rituals.",
     defaultWallpaperId: "preset-sangeetha-village",
     wallpaperUrl: "/presets/sangeetha-wp.jpg",
+    language: "tanglish",
     forkedFromId: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",

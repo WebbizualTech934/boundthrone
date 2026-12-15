@@ -7,6 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Eye,
+  EyeOff,
   FastForward,
   GitBranch,
   Image as ImageIcon,
@@ -574,39 +576,39 @@ export function ChatWorkspace({
     }
   }
 
+  const showWallpaper = Boolean(character.wallpaperUrl) && chat.showWallpaper !== false;
+
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-[#0a0a0e]">
-      {/* Auto-Fit No-Crop Per-Character Wallpaper (Adapts to Mobile, Tablet & Desktop) */}
-      {character.wallpaperUrl && (
+      {/* Crisp Full-Brightness Auto-Fit No-Crop Per-Character Wallpaper (No Dimming/Dulling) */}
+      {showWallpaper && character.wallpaperUrl && (
         <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[#0a0a0e]">
-          {/* Ambient blurred fill so no black bars appear on any screen ratio */}
+          {/* Ambient blurred fill behind margins so no black bars appear on any screen ratio */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={character.wallpaperUrl}
             alt=""
             aria-hidden="true"
-            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl"
+            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-2xl"
           />
-          {/* Full uncropped wallpaper fitted cleanly without cutting across all viewports */}
+          {/* Full uncropped original-brightness photo fitted cleanly across mobile, tablet & desktop */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={character.wallpaperUrl}
             alt={`${character.name} wallpaper`}
-            className="absolute inset-0 h-full w-full object-contain object-center opacity-70"
-          />
-          <div className="absolute inset-0 bg-[#0a0a0e]/55" />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(circle, transparent 40%, rgba(10,10,14,0.78) 100%)",
-            }}
+            className="absolute inset-0 h-full w-full object-contain object-center opacity-100"
           />
         </div>
       )}
 
-      {/* Sticky Chat Header */}
-      <header className="relative z-20 flex items-center justify-between border-b border-white/10 bg-[#101018]/88 px-3 py-2.5 backdrop-blur-md sm:px-5">
+      {/* Sticky Glassmorphism Chat Header */}
+      <header
+        className={`relative z-20 flex items-center justify-between border-b px-3 py-2.5 backdrop-blur-xl sm:px-5 ${
+          showWallpaper
+            ? "border-white/20 bg-black/45 shadow-lg"
+            : "border-white/10 bg-[#101018]/88"
+        }`}
+      >
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             onClick={onOpenMobileHistory}
@@ -681,6 +683,33 @@ export function ChatWorkspace({
             </button>
           )}
 
+          {character.wallpaperUrl && (
+            <button
+              onClick={() =>
+                onChatUpdated({
+                  ...chat,
+                  showWallpaper: !showWallpaper,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                showWallpaper
+                  ? "border-white/20 bg-white/10 text-white hover:bg-white/20"
+                  : "border-white/10 bg-white/5 text-[#a5a1b0] hover:text-white"
+              }`}
+              title={showWallpaper ? "Hide Wallpaper" : "Show Wallpaper"}
+            >
+              {showWallpaper ? (
+                <Eye className="h-3.5 w-3.5 text-[#f0d8a8]" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden md:inline">
+                {showWallpaper ? "Wallpaper" : "Hidden"}
+              </span>
+            </button>
+          )}
+
           <button
             onClick={onToggleInspector}
             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
@@ -742,11 +771,17 @@ export function ChatWorkspace({
       <div className="relative z-10 flex-1 overflow-y-auto px-3 py-5 sm:px-6">
         <div className="mx-auto max-w-3xl space-y-5 pb-4">
           {messages.length === 0 && !streaming && (
-            <div className="rounded-2xl border border-white/10 bg-[#14141c]/85 p-6 text-center backdrop-blur-md">
+            <div
+              className={`rounded-2xl border p-6 text-center backdrop-blur-xl ${
+                showWallpaper
+                  ? "border-white/20 bg-black/45 shadow-2xl"
+                  : "border-white/10 bg-[#14141c]/85"
+              }`}
+            >
               <p className="font-display text-base font-semibold text-white">
                 Start chatting with {character.name}
               </p>
-              <p className="mt-1 text-sm text-[#a5a1b0]">
+              <p className="mt-1 text-sm text-[#d5d2de]">
                 Type your first message below—replies stream live from Gemini AI.
               </p>
             </div>
@@ -782,20 +817,30 @@ export function ChatWorkspace({
                 }}
                 className={`group flex flex-col ${isUser ? "items-end" : "items-start"}`}
               >
-                <div className="mb-1.5 flex items-center gap-2 px-1 text-xs text-[#a5a1b0]">
-                  <span className="font-semibold text-[#eceaf0]">
+                <div className="mb-1.5 flex items-center gap-2 px-1 text-xs">
+                  <span
+                    className={`font-semibold ${
+                      showWallpaper
+                        ? "rounded-full border border-white/15 bg-black/45 px-2.5 py-0.5 text-white backdrop-blur-md"
+                        : "text-[#eceaf0]"
+                    }`}
+                  >
                     {isUser ? chat.persona?.name || "You" : character.name}
                   </span>
                   {msg.isPinned && (
-                    <span className="inline-flex items-center gap-0.5 text-[#d4af63]">
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-black/45 px-2 py-0.5 text-[#f0d8a8] backdrop-blur-md">
                       <Pin className="h-3 w-3" /> Pinned
                     </span>
                   )}
                 </div>
 
                 <div
-                  className={`relative max-w-[92%] rounded-2xl border px-5 py-3.5 text-[15px] leading-[1.68] shadow-lg backdrop-blur-md sm:max-w-[85%] sm:text-[16px] ${
-                    isUser
+                  className={`relative max-w-[92%] rounded-2xl border px-5 py-3.5 text-[15px] leading-[1.68] shadow-xl backdrop-blur-xl sm:max-w-[85%] sm:text-[16px] ${
+                    showWallpaper
+                      ? isUser
+                        ? "border-[#e0485e]/40 bg-[#3a121f]/58 text-white shadow-black/40"
+                        : "border-white/20 bg-black/48 text-white shadow-black/40"
+                      : isUser
                       ? "border-[#b82235]/45 bg-[#2a1219]/90 text-[#f7f5f2]"
                       : "border-white/12 bg-[#14141c]/92 text-[#f2f0ed]"
                   }`}
@@ -890,7 +935,13 @@ export function ChatWorkspace({
                 </div>
 
                 {!isRegeneratingThis && editingId !== msg.id && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1 px-1 text-xs text-[#a5a1b0]">
+                  <div
+                    className={`mt-1.5 flex flex-wrap items-center gap-1 text-xs ${
+                      showWallpaper
+                        ? "rounded-xl border border-white/15 bg-black/45 px-2 py-1 text-[#e6e2ee] backdrop-blur-xl"
+                        : "px-1 text-[#a5a1b0]"
+                    }`}
+                  >
                     {!isUser && (
                       <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#12121a]/90 px-1.5 py-0.5">
                         <button
@@ -1030,7 +1081,13 @@ export function ChatWorkspace({
                     : "thinking..."}
                 </span>
               </div>
-              <div className="max-w-[92%] rounded-2xl border border-[#d4af63]/30 bg-[#14141c]/94 px-5 py-3.5 text-[15px] leading-[1.68] text-[#f2f0ed] shadow-lg backdrop-blur-md sm:max-w-[85%] sm:text-[16px]">
+              <div
+                className={`max-w-[92%] rounded-2xl border px-5 py-3.5 text-[15px] leading-[1.68] shadow-xl backdrop-blur-xl sm:max-w-[85%] sm:text-[16px] ${
+                  showWallpaper
+                    ? "border-[#d4af63]/40 bg-black/50 text-white"
+                    : "border-[#d4af63]/30 bg-[#14141c]/94 text-[#f2f0ed]"
+                }`}
+              >
                 <RoleplayText content={streamingText} streaming />
               </div>
             </div>
@@ -1040,12 +1097,22 @@ export function ChatWorkspace({
         </div>
       </div>
 
-      {/* Composer */}
+      {/* Glassmorphism Composer */}
       <form
         onSubmit={handleSend}
-        className="relative z-20 border-t border-white/10 bg-[#101018]/92 px-3 py-3 pb-20 backdrop-blur-md sm:px-6 md:pb-3"
+        className={`relative z-20 border-t px-3 py-3 pb-20 backdrop-blur-xl sm:px-6 md:pb-3 ${
+          showWallpaper
+            ? "border-white/20 bg-black/40"
+            : "border-white/10 bg-[#101018]/92"
+        }`}
       >
-        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-white/15 bg-[#181822]/95 p-2 shadow-lg focus-within:border-[#d4af63]/55">
+        <div
+          className={`mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border p-2 shadow-xl backdrop-blur-xl focus-within:border-[#d4af63]/65 ${
+            showWallpaper
+              ? "border-white/25 bg-black/50"
+              : "border-white/15 bg-[#181822]/95"
+          }`}
+        >
           <textarea
             rows={1}
             value={input}

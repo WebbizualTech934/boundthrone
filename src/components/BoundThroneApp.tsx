@@ -31,6 +31,7 @@ import {
   saveWorkspace,
 } from "@/lib/client/store";
 import {
+  RoleplayLanguage,
   SerializedCharacter,
   SerializedChat,
   SerializedGeneratedImage,
@@ -461,6 +462,7 @@ export function BoundThroneApp() {
   async function handleUpdateActiveChat(patch: {
     personaId?: string | null;
     memorySummaryOverride?: string | null;
+    showWallpaper?: boolean;
   }) {
     if (!activeChatId) return;
     updateWorkspace((prev) => ({
@@ -484,6 +486,30 @@ export function BoundThroneApp() {
       characters: prev.characters.map((c) =>
         c.id === activeCharacter.id
           ? { ...c, toneControls, updatedAt: new Date().toISOString() }
+          : c
+      ),
+    }));
+  }
+
+  async function handleUpdateCharacterLanguage(language: RoleplayLanguage) {
+    if (!activeCharacter) return;
+    updateWorkspace((prev) => ({
+      ...prev,
+      characters: prev.characters.map((c) =>
+        c.id === activeCharacter.id
+          ? { ...c, language, updatedAt: new Date().toISOString() }
+          : c
+      ),
+    }));
+  }
+
+  async function handleUpdateCharacterWallpaper(wallpaperUrl: string | null) {
+    if (!activeCharacter) return;
+    updateWorkspace((prev) => ({
+      ...prev,
+      characters: prev.characters.map((c) =>
+        c.id === activeCharacter.id
+          ? { ...c, wallpaperUrl, updatedAt: new Date().toISOString() }
           : c
       ),
     }));
@@ -784,6 +810,8 @@ export function BoundThroneApp() {
                   onClose={() => setShowInspector(false)}
                   onUpdateChat={handleUpdateActiveChat}
                   onUpdateCharacterTone={handleUpdateCharacterTone}
+                  onUpdateCharacterLanguage={handleUpdateCharacterLanguage}
+                  onUpdateCharacterWallpaper={handleUpdateCharacterWallpaper}
                   onMemoriesChange={(nextCharMemories) => {
                     updateWorkspace((prev) => {
                       const others = prev.memories.filter(
@@ -814,6 +842,8 @@ export function BoundThroneApp() {
                     onClose={() => setShowInspector(false)}
                     onUpdateChat={handleUpdateActiveChat}
                     onUpdateCharacterTone={handleUpdateCharacterTone}
+                    onUpdateCharacterLanguage={handleUpdateCharacterLanguage}
+                    onUpdateCharacterWallpaper={handleUpdateCharacterWallpaper}
                     onMemoriesChange={(nextCharMemories) => {
                       updateWorkspace((prev) => {
                         const others = prev.memories.filter(

@@ -6,6 +6,7 @@ import { ClientAIConfig, fileToDataUrl, generateId } from "@/lib/client/store";
 import {
   DEFAULT_TONE_CONTROLS,
   ExampleDialogue,
+  RoleplayLanguage,
   SerializedCharacter,
   ToneControls,
 } from "@/lib/types";
@@ -42,6 +43,10 @@ export function CharacterStudioModal({
     character?.toneControls || DEFAULT_TONE_CONTROLS
   );
   const [memorySummary, setMemorySummary] = useState(character?.memorySummary || "");
+  const [language, setLanguage] = useState<RoleplayLanguage>(character?.language || "english");
+  const [themePrompt, setThemePrompt] = useState("");
+  const [autoFilling, setAutoFilling] = useState(false);
+  const [autoFillNote, setAutoFillNote] = useState<string | null>(null);
   const [portraitPrompt, setPortraitPrompt] = useState("");
   const [generatingAvatar, setGeneratingAvatar] = useState(false);
   const [avatarNote, setAvatarNote] = useState<string | null>(null);
@@ -101,6 +106,56 @@ export function CharacterStudioModal({
       setToneControls({ psychologicalTension: 82, visceralCombat: 55, dialogueCadence: "poetic" });
       setLightingPalette("dimly lit private lounge, amber ambient glow, shallow depth of field");
       setPortraitPrompt("Confident charismatic rival with a subtle smirk in a dimly lit modern lounge");
+    }
+  }
+
+  async function handleAutoFillProfile() {
+    const prompt = themePrompt.trim();
+    if (!prompt) {
+      setError("Describe your character theme or idea first.");
+      return;
+    }
+    setAutoFilling(true);
+    setAutoFillNote(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/ai/character-fill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ themePrompt: prompt, language, aiConfig }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.profile) {
+        setError(data?.error || "Could not auto-fill character profile.");
+        return;
+      }
+      const p = data.profile;
+      if (p.name) setName(p.name);
+      if (p.epithet) setEpithet(p.epithet);
+      if (p.archetype) setArchetype(p.archetype);
+      if (Array.isArray(p.tags) && p.tags.length > 0) setTagsText(p.tags.join(", "));
+      if (p.lore) setLore(p.lore);
+      if (p.physiqueNotes) setPhysiqueNotes(p.physiqueNotes);
+      if (p.greeting) setGreeting(p.greeting);
+      if (Array.isArray(p.exampleDialogues) && p.exampleDialogues.length > 0) {
+        setExampleDialogues(p.exampleDialogues);
+      }
+      if (p.memorySummary) setMemorySummary(p.memorySummary);
+      if (p.portraitPrompt) setPortraitPrompt(p.portraitPrompt);
+      if (p.wallpaperPrompt) setWallpaperPrompt(p.wallpaperPrompt);
+      if (p.physicalTraits) setPhysicalTraits(p.physicalTraits);
+      if (p.wardrobe) setWardrobe(p.wardrobe);
+      if (p.lightingPalette) setLightingPalette(p.lightingPalette);
+      if (p.toneControls) setToneControls(p.toneControls);
+      setAutoFillNote(
+        `Profile brutally enhanced & auto-filled in ${
+          language === "tanglish" ? "Tanglish" : "Pure English"
+        }! Read and edit any field below before saving.`
+      );
+    } catch {
+      setError("Network error while calling Gemini character auto-fill.");
+    } finally {
+      setAutoFilling(false);
     }
   }
 
@@ -275,6 +330,7 @@ export function CharacterStudioModal({
         memorySummary,
         defaultWallpaperId: character?.defaultWallpaperId ?? null,
         wallpaperUrl: finalWallpaperUrl,
+        language,
         forkedFromId: character?.forkedFromId ?? null,
         createdAt: character?.createdAt || now,
         updatedAt: now,
@@ -325,6 +381,74 @@ export function CharacterStudioModal({
               {error}
             </div>
           )}
+
+          {/* AI Brutal Theme Auto-Fill + Roleplay Language */}
+          <div className="space-y-3 rounded-2xl border border-[#b82235]/35 bg-gradient-to-br from-[#1d1118] via-[#15121c] to-[#121017] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#f0d8a8]">
+                  <Sparkles className="h-3.5 w-3.5 text-[#d62d44]" />
+                  AI Theme Auto-Fill (Brutal / No Holdback)
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#b7afbf]">
+                  Type your idea below—Gemini enhances it ruthlessly and fills every field so you can review &amp; edit.
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl border border-white/15 bg-[#0e0c13] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setLanguage("english")}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                    language === "english"
+                      ? "bg-[#b82235] text-white"
+                      : "text-[#a5a1b0] hover:text-white"
+                  }`}
+                >
+                  Pure English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage("tanglish")}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                    language === "tanglish"
+                      ? "bg-[#b82235] text-white"
+                      : "text-[#a5a1b0] hover:text-white"
+                  }`}
+                >
+                  Tanglish
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <textarea
+                rows={2}
+                value={themePrompt}
+                onChange={(e) => setThemePrompt(e.target.value)}
+                placeholder={
+                  language === "tanglish"
+                    ? "e.g., Ruthless college senior girl in Chennai who humiliates rivals mentally & physically in sharp Tanglish..."
+                    : "e.g., Merciless underground MMA rival who mocks every mistake and never holds back..."
+                }
+                className="flex-1 rounded-xl border border-white/15 bg-[#0e0c13] px-3 py-2 text-xs text-white placeholder-[#756d80] outline-none focus:border-[#d4af63]/60"
+              />
+              <button
+                type="button"
+                onClick={handleAutoFillProfile}
+                disabled={autoFilling || !themePrompt.trim()}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#b82235] to-[#d62d44] px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#b82235]/25 transition hover:brightness-110 disabled:opacity-45 sm:self-stretch"
+              >
+                <Sparkles className={`h-3.5 w-3.5 ${autoFilling ? "animate-spin" : ""}`} />
+                {autoFilling ? "Enhancing..." : "Enhance & Auto-Fill"}
+              </button>
+            </div>
+
+            {autoFillNote && (
+              <p className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-medium text-emerald-200">
+                {autoFillNote}
+              </p>
+            )}
+          </div>
 
           {!isEditing && (
             <div className="rounded-xl border border-white/10 bg-[#16131d] p-3">

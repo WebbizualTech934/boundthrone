@@ -1,3 +1,5 @@
+export type RoleplayLanguage = "english" | "tanglish";
+
 export interface ToneControls {
   psychologicalTension: number; // 0-100
   visceralCombat: number; // 0-100
@@ -86,6 +88,7 @@ export interface SerializedCharacter {
   memorySummary: string;
   defaultWallpaperId: string | null;
   wallpaperUrl?: string | null;
+  language?: RoleplayLanguage;
   forkedFromId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -166,6 +169,7 @@ export interface SerializedChat {
   title: string;
   wallpaperOverrideId: string | null;
   wallpaperSettings: WallpaperSettings;
+  showWallpaper?: boolean;
   memorySummaryOverride: string | null;
   parentChatId: string | null;
   branchedFromMessageId: string | null;
