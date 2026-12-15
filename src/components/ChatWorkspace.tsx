@@ -576,6 +576,35 @@ export function ChatWorkspace({
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-[#0a0a0e]">
+      {/* Auto-Fit No-Crop Per-Character Wallpaper (Adapts to Mobile, Tablet & Desktop) */}
+      {character.wallpaperUrl && (
+        <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[#0a0a0e]">
+          {/* Ambient blurred fill so no black bars appear on any screen ratio */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={character.wallpaperUrl}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl"
+          />
+          {/* Full uncropped wallpaper fitted cleanly without cutting across all viewports */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={character.wallpaperUrl}
+            alt={`${character.name} wallpaper`}
+            className="absolute inset-0 h-full w-full object-contain object-center opacity-70"
+          />
+          <div className="absolute inset-0 bg-[#0a0a0e]/55" />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(circle, transparent 40%, rgba(10,10,14,0.78) 100%)",
+            }}
+          />
+        </div>
+      )}
+
       {/* Sticky Chat Header */}
       <header className="relative z-20 flex items-center justify-between border-b border-white/10 bg-[#101018]/88 px-3 py-2.5 backdrop-blur-md sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">

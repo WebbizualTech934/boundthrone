@@ -176,6 +176,7 @@ export const PRESET_CHARACTERS: SerializedCharacter[] = [
     toneControls: { psychologicalTension: 92, visceralCombat: 94, dialogueCadence: "sharp" },
     memorySummary: "Kowsalya is a 24-year-old postgraduate student in Coimbatore known for her sculpted gym physique, black-belt karate, gymnastics, and calm dominance. Speaks modern English mixed with sharp Tanglish.",
     defaultWallpaperId: "preset-kowsalya-gym",
+    wallpaperUrl: "/presets/kowsalya/kowsalya-2.png",
     forkedFromId: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -216,6 +217,7 @@ export const PRESET_CHARACTERS: SerializedCharacter[] = [
     toneControls: { psychologicalTension: 80, visceralCombat: 90, dialogueCadence: "sharp" },
     memorySummary: "Sangeetha is a playful, mischievous, naturally muscular South Indian village powerhouse who dominates friends and challengers with raw strength, teasing Tanglish slang (lusu, eruma, panni, naayi), and playful muscle-worship rituals.",
     defaultWallpaperId: "preset-sangeetha-village",
+    wallpaperUrl: "/presets/sangeetha-wp.jpg",
     forkedFromId: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -252,6 +254,7 @@ export const PRESET_CHARACTERS: SerializedCharacter[] = [
     toneControls: { psychologicalTension: 85, visceralCombat: 88, dialogueCadence: "sharp" },
     memorySummary: "Sita (code-name Alpha) is an elite, fiercely independent operative—quietly confident, observant, sarcastic when relaxed, deadly calm under pressure, and emotionally guarded about trust and loyalty.",
     defaultWallpaperId: "preset-sita-safehouse",
+    wallpaperUrl: "/presets/sita-wp.jpg",
     forkedFromId: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -292,6 +295,7 @@ export const PRESET_CHARACTERS: SerializedCharacter[] = [
     toneControls: { psychologicalTension: 96, visceralCombat: 72, dialogueCadence: "sharp" },
     memorySummary: "Sushmitha is a cold, razor-sharp college strategist who treats campus life like a psychological chessboard—using silence, contradiction-detecting interrogations, reputation leverage, and calculated confrontations.",
     defaultWallpaperId: "preset-sushmitha-campus",
+    wallpaperUrl: "/presets/sushmitha-wp.jpg",
     forkedFromId: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -343,10 +347,27 @@ export function normalizeWorkspace(raw: Partial<WorkspaceState> | null | undefin
   const baseChars = Array.isArray(raw.characters) ? raw.characters : [];
   const baseWps = Array.isArray(raw.wallpapers) ? raw.wallpapers : [...PRESET_WALLPAPERS];
 
+  // Backfill per-character wallpaperUrl once for existing characters saved before this field existed
+  const wpLookup = new Map<string, string>();
+  for (const w of PRESET_WALLPAPERS) wpLookup.set(w.id, w.url);
+  for (const w of baseWps) wpLookup.set(w.id, w.url);
+  const presetCharWp = new Map<string, string>();
+  for (const p of PRESET_CHARACTERS) {
+    if (p.wallpaperUrl) presetCharWp.set(p.id, p.wallpaperUrl);
+  }
+  const migratedChars = baseChars.map((c) => {
+    if (c.wallpaperUrl !== undefined) return c;
+    const resolved =
+      presetCharWp.get(c.id) ||
+      (c.defaultWallpaperId ? wpLookup.get(c.defaultWallpaperId) : undefined) ||
+      null;
+    return resolved ? { ...c, wallpaperUrl: resolved } : c;
+  });
+
   // Auto-seed the 4 official presets once for existing v2 workspaces (without overwriting user edits/deletions afterward)
   if (raw.presetsInitialized !== true) {
-    const existingCharIds = new Set(baseChars.map((c) => c.id));
-    const existingCharNames = new Set(baseChars.map((c) => c.name.toLowerCase()));
+    const existingCharIds = new Set(migratedChars.map((c) => c.id));
+    const existingCharNames = new Set(migratedChars.map((c) => c.name.toLowerCase()));
     const missingChars = PRESET_CHARACTERS.filter(
       (p) => !existingCharIds.has(p.id) && !existingCharNames.has(p.name.toLowerCase())
     );
@@ -358,7 +379,7 @@ export function normalizeWorkspace(raw: Partial<WorkspaceState> | null | undefin
       ...raw,
       version: 3,
       presetsInitialized: true,
-      characters: [...baseChars, ...missingChars],
+      characters: [...migratedChars, ...missingChars],
       wallpapers: [...baseWps, ...missingWps],
       aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
     };
@@ -369,7 +390,7 @@ export function normalizeWorkspace(raw: Partial<WorkspaceState> | null | undefin
     ...raw,
     version: 3,
     presetsInitialized: true,
-    characters: baseChars,
+    characters: migratedChars,
     wallpapers: baseWps,
     aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
   };

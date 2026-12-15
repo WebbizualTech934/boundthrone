@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { Image as ImageIcon, Plus, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { ClientAIConfig, fileToDataUrl, generateId } from "@/lib/client/store";
 import {
   DEFAULT_TONE_CONTROLS,
@@ -45,6 +45,14 @@ export function CharacterStudioModal({
   const [portraitPrompt, setPortraitPrompt] = useState("");
   const [generatingAvatar, setGeneratingAvatar] = useState(false);
   const [avatarNote, setAvatarNote] = useState<string | null>(null);
+
+  const [wallpaperUrl, setWallpaperUrl] = useState<string | null>(
+    character?.wallpaperUrl ?? null
+  );
+  const [wallpaperPrompt, setWallpaperPrompt] = useState("");
+  const [uploadingWp, setUploadingWp] = useState(false);
+  const [generatingWp, setGeneratingWp] = useState(false);
+  const [wpNote, setWpNote] = useState<string | null>(null);
 
   // Visual Anchor fields
   const [stylePrompt, setStylePrompt] = useState(
@@ -158,6 +166,66 @@ export function CharacterStudioModal({
     }
   }
 
+  async function handleWallpaperUpload(file: File) {
+    setUploadingWp(true);
+    setWpNote(null);
+    setError(null);
+    try {
+      const dataUrl = await fileToDataUrl(file, 1600);
+      setWallpaperUrl(dataUrl);
+      setWpNote("Wallpaper uploaded—auto-fits without cropping on mobile & desktop.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Wallpaper upload failed");
+    } finally {
+      setUploadingWp(false);
+    }
+  }
+
+  async function handleGenerateWallpaper(): Promise<string | null> {
+    const promptText = (
+      wallpaperPrompt.trim() ||
+      `${name.trim() || "character"}, ${physicalTraits || physiqueNotes || archetype}, standing in their setting`
+    ).trim();
+    if (!promptText) return null;
+
+    setGeneratingWp(true);
+    setWpNote(null);
+    try {
+      const res = await fetch("/api/ai/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characterName: name.trim() || "Character",
+          scenePrompt: promptText,
+          aspect: "wide",
+          visualAnchor: {
+            stylePrompt:
+              stylePrompt ||
+              "photorealistic 35mm cinema photography, modern 2026 real-world scene showing the character in frame",
+            physicalTraits: physicalTraits || physiqueNotes || name.trim(),
+            wardrobe,
+            lightingPalette,
+            negativePrompt,
+          },
+          aiConfig,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWpNote(data.error || "Could not generate wallpaper.");
+        return null;
+      }
+      setWallpaperUrl(data.imageUrl);
+      setWpNote("AI wallpaper generated—auto-fits without cropping across devices!");
+      return data.imageUrl;
+    } catch {
+      setWpNote("Network error generating wallpaper.");
+      return null;
+    } finally {
+      setGeneratingWp(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
@@ -176,6 +244,13 @@ export function CharacterStudioModal({
       if (!finalAvatarUrl && (portraitPrompt.trim() || !isEditing)) {
         const generated = await handleGenerateProfilePicture();
         if (generated) finalAvatarUrl = generated;
+      }
+
+      // If user typed a wallpaper prompt and hasn't generated/uploaded yet, auto-generate it
+      let finalWallpaperUrl = wallpaperUrl;
+      if (!finalWallpaperUrl && wallpaperPrompt.trim()) {
+        const genWp = await handleGenerateWallpaper();
+        if (genWp) finalWallpaperUrl = genWp;
       }
 
       const savedCharacter: SerializedCharacter = {
@@ -198,7 +273,8 @@ export function CharacterStudioModal({
         verbosity,
         toneControls,
         memorySummary,
-        defaultWallpaperId: null,
+        defaultWallpaperId: character?.defaultWallpaperId ?? null,
+        wallpaperUrl: finalWallpaperUrl,
         forkedFromId: character?.forkedFromId ?? null,
         createdAt: character?.createdAt || now,
         updatedAt: now,
@@ -357,6 +433,85 @@ export function CharacterStudioModal({
                 )}
               </div>
             </div>
+          </section>
+
+          {/* Per-Character Wallpaper (Auto-Fit Across Mobile, Tablet & Desktop) */}
+          <section className="rounded-2xl border border-white/12 bg-[#16151f] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
+                  <ImageIcon className="h-4 w-4 text-[#d4af63]" />
+                  Character Wallpaper (Auto-Fit, No Crop)
+                </h3>
+                <p className="mt-0.5 text-xs text-[#a5a1b0]">
+                  Upload your own photo or generate with AI—automatically fits mobile, tablet
+                  &amp; desktop without cutting the image.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10">
+                  <Upload className="h-3.5 w-3.5" />
+                  {uploadingWp ? "Uploading..." : "Upload"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleWallpaperUpload(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {wallpaperUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setWallpaperUrl(null)}
+                    className="rounded-lg border border-[#d62d44]/35 bg-[#b82235]/15 px-2.5 py-1.5 text-xs text-[#f2b5bd] hover:bg-[#b82235]/30"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-3 flex gap-2">
+              <input
+                value={wallpaperPrompt}
+                onChange={(e) => setWallpaperPrompt(e.target.value)}
+                placeholder="Describe a wallpaper scene with this character..."
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0e0e15] px-3 py-2 text-sm text-white placeholder-[#787385] outline-none focus:border-[#d4af63]/50"
+              />
+              <button
+                type="button"
+                disabled={generatingWp}
+                onClick={() => void handleGenerateWallpaper()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/15 px-3.5 py-2 text-xs font-medium text-[#f0d8a8] hover:bg-[#d4af63]/25 disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {generatingWp ? "Generating..." : "Generate AI"}
+              </button>
+            </div>
+
+            {wpNote && <p className="mt-2 text-xs text-[#f0d8a8]">{wpNote}</p>}
+
+            {wallpaperUrl && (
+              <div className="relative mt-3 h-40 w-full overflow-hidden rounded-xl border border-white/12 bg-[#0a0a0e]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={wallpaperUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={wallpaperUrl}
+                  alt="Character wallpaper preview"
+                  className="relative h-full w-full object-contain object-center"
+                />
+              </div>
+            )}
           </section>
 
           {/* Tags */}

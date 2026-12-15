@@ -85,6 +85,7 @@ export interface SerializedCharacter {
   toneControls: ToneControls;
   memorySummary: string;
   defaultWallpaperId: string | null;
+  wallpaperUrl?: string | null;
   forkedFromId: string | null;
   createdAt: string;
   updatedAt: string;
