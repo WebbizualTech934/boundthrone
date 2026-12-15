@@ -148,16 +148,29 @@ export async function pullCloudWorkspace(): Promise<{
   }
 }
 
-export async function pushCloudWorkspace(state: WorkspaceState): Promise<boolean> {
+export async function pushCloudWorkspace(state: WorkspaceState): Promise<{
+  ok: boolean;
+  backend: string;
+  error?: string;
+}> {
   try {
     const res = await fetch("/api/workspace", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(state),
     });
-    return res.ok;
-  } catch {
-    return false;
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: res.ok && Boolean(data.saved),
+      backend: data.backend || "unknown",
+      error: data.error,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      backend: "offline",
+      error: err instanceof Error ? err.message : "Network error",
+    };
   }
 }
 
@@ -307,7 +320,7 @@ export async function fileToDataUrl(file: File, maxDim = 1024): Promise<string> 
     reader.onerror = () => reject(new Error("Failed to read file"));
     reader.onload = () => {
       const rawUrl = String(reader.result || "");
-      if (!file.type.startsWith("image/") || file.type === "image/svg+xml" || file.size < 250_000) {
+      if (!file.type.startsWith("image/") || file.type === "image/svg+xml" || file.size < 120_000) {
         resolve(rawUrl);
         return;
       }
@@ -325,7 +338,7 @@ export async function fileToDataUrl(file: File, maxDim = 1024): Promise<string> 
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", 0.86));
+        resolve(canvas.toDataURL("image/jpeg", 0.8));
       };
       img.onerror = () => resolve(rawUrl);
       img.src = rawUrl;

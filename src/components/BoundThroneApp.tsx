@@ -52,6 +52,7 @@ export function BoundThroneApp() {
   const [hydrated, setHydrated] = useState(false);
   const [hasServerGeminiKey, setHasServerGeminiKey] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
+  const [cloudBackend, setCloudBackend] = useState("connecting");
 
   const [view, setView] = useState<ActiveView>("library");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -72,8 +73,9 @@ export function BoundThroneApp() {
           updatedAt: new Date().toISOString(),
         };
         void saveWorkspace(next);
-        void pushCloudWorkspace(next).then((ok) => {
-          if (ok) setCloudSynced(true);
+        void pushCloudWorkspace(next).then((res) => {
+          setCloudBackend(res.backend);
+          if (res.ok) setCloudSynced(true);
         });
         return next;
       });
@@ -85,8 +87,9 @@ export function BoundThroneApp() {
     let active = true;
 
     const syncFromCloud = async (localCurrent: WorkspaceState) => {
-      const { workspace: cloud } = await pullCloudWorkspace();
+      const { workspace: cloud, backend } = await pullCloudWorkspace();
       if (!active) return localCurrent;
+      setCloudBackend(backend);
 
       if (cloud) {
         const localTime = localCurrent.updatedAt || "";
@@ -97,7 +100,6 @@ export function BoundThroneApp() {
           cloud.characters.length > 0 || cloud.chats.length > 0;
 
         if ((cloudHasData && !localHasData) || (cloudTime && cloudTime > localTime)) {
-          // Preserve local API key if cloud doesn't have one
           const merged: WorkspaceState = {
             ...cloud,
             aiConfig: {
@@ -113,22 +115,27 @@ export function BoundThroneApp() {
         }
 
         if (localHasData && (!cloudHasData || localTime > cloudTime)) {
-          const ok = await pushCloudWorkspace(localCurrent);
-          if (active && ok) setCloudSynced(true);
+          const res = await pushCloudWorkspace(localCurrent);
+          if (active) {
+            setCloudBackend(res.backend);
+            if (res.ok) setCloudSynced(true);
+          }
         } else {
           setCloudSynced(true);
         }
         return localCurrent;
       }
 
-      // Cloud is empty: upload local data if this device already has characters/chats
       if (localCurrent.characters.length > 0 || localCurrent.chats.length > 0) {
         const stamped = {
           ...localCurrent,
           updatedAt: localCurrent.updatedAt || new Date().toISOString(),
         };
-        const ok = await pushCloudWorkspace(stamped);
-        if (active && ok) setCloudSynced(true);
+        const res = await pushCloudWorkspace(stamped);
+        if (active) {
+          setCloudBackend(res.backend);
+          if (res.ok) setCloudSynced(true);
+        }
       }
       return localCurrent;
     };
@@ -168,6 +175,15 @@ export function BoundThroneApp() {
     window.addEventListener("focus", handleFocusSync);
     document.addEventListener("visibilitychange", handleFocusSync);
 
+    // Real-time 5-second background sync so phone <-> desktop stay live in sync
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadWorkspace().then((localNow) => {
+          void syncFromCloud(localNow);
+        });
+      }
+    }, 5000);
+
     let bc: BroadcastChannel | null = null;
     if (typeof window !== "undefined" && "BroadcastChannel" in window) {
       bc = new BroadcastChannel("bound-throne-sync");
@@ -180,6 +196,7 @@ export function BoundThroneApp() {
 
     return () => {
       active = false;
+      window.clearInterval(pollTimer);
       window.removeEventListener("focus", handleFocusSync);
       document.removeEventListener("visibilitychange", handleFocusSync);
       bc?.close();
@@ -727,6 +744,33 @@ export function BoundThroneApp() {
           <SettingsView
             workspace={workspace}
             hasServerGeminiKey={hasServerGeminiKey}
+            cloudBackend={cloudBackend}
+            cloudSynced={cloudSynced}
+            onSyncNow={async () => {
+              const stamped = {
+                ...workspace,
+                updatedAt: workspace.updatedAt || new Date().toISOString(),
+              };
+              const { workspace: cloud, backend } = await pullCloudWorkspace();
+              setCloudBackend(backend);
+              if (
+                cloud &&
+                (cloud.updatedAt || "") > (stamped.updatedAt || "") &&
+                (cloud.characters.length > 0 || cloud.chats.length > 0)
+              ) {
+                setWorkspace(cloud);
+                await saveWorkspace(cloud);
+                setCloudSynced(true);
+                return `Pulled latest data from ${backend} (${cloud.characters.length} characters, ${cloud.chats.length} chats).`;
+              }
+              const res = await pushCloudWorkspace(stamped);
+              setCloudBackend(res.backend);
+              if (res.ok) {
+                setCloudSynced(true);
+                return `Synced to ${res.backend} (${stamped.characters.length} characters, ${stamped.chats.length} chats).`;
+              }
+              return `Sync failed (${res.backend}): ${res.error || "Check Netlify Blobs"}`;
+            }}
             onUpdateAiConfig={(aiConfig: ClientAIConfig) =>
               updateWorkspace((prev) => ({ ...prev, aiConfig }))
             }

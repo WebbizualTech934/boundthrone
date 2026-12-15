@@ -24,6 +24,9 @@ import {
 interface SettingsViewProps {
   workspace: WorkspaceState;
   hasServerGeminiKey: boolean;
+  cloudBackend: string;
+  cloudSynced: boolean;
+  onSyncNow: () => Promise<string>;
   onUpdateAiConfig: (next: ClientAIConfig) => void;
   onImportWorkspace: (imported: Partial<WorkspaceState>) => void;
   onResetWorkspace: () => void;
@@ -32,6 +35,9 @@ interface SettingsViewProps {
 export function SettingsView({
   workspace,
   hasServerGeminiKey,
+  cloudBackend,
+  cloudSynced,
+  onSyncNow,
   onUpdateAiConfig,
   onImportWorkspace,
   onResetWorkspace,
@@ -196,15 +202,29 @@ export function SettingsView({
               </p>
             </div>
           </div>
-          <span
-            className={`rounded-full border px-3.5 py-1 text-xs font-semibold ${
-              isLiveReady
-                ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
-                : "border-amber-400/35 bg-amber-500/15 text-amber-200"
-            }`}
-          >
-            {isLiveReady ? "LIVE" : "KEY NEEDED"}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                setNotice("Syncing across devices...");
+                const msg = await onSyncNow();
+                setNotice(msg);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/35 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Sync Now ({cloudSynced ? cloudBackend : "offline"})
+            </button>
+            <span
+              className={`rounded-full border px-3.5 py-1 text-xs font-semibold ${
+                isLiveReady
+                  ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
+                  : "border-amber-400/35 bg-amber-500/15 text-amber-200"
+              }`}
+            >
+              {isLiveReady ? "LIVE" : "KEY NEEDED"}
+            </span>
+          </div>
         </div>
       </div>
 

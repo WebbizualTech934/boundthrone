@@ -90,7 +90,7 @@ export function ChatWorkspace({
   onUseSceneAsWallpaper,
   onOpenAiSetup,
 }: ChatWorkspaceProps) {
-  const [messages, setMessages] = useState<SerializedMessage[]>(chat.messages || []);
+  const messages = useMemo(() => chat.messages || [], [chat.messages]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState("");
@@ -150,7 +150,6 @@ export function ChatWorkspace({
 
   function commitMessages(next: SerializedMessage[], titleOverride?: string) {
     messagesRef.current = next;
-    setMessages(next);
     onChatUpdated({
       ...chat,
       title: titleOverride ?? chat.title,
