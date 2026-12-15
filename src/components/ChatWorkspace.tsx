@@ -17,7 +17,6 @@ import {
   PanelRight,
   Pencil,
   Pin,
-  Plus,
   RefreshCw,
   RotateCcw,
   Send,
@@ -63,7 +62,6 @@ interface ChatWorkspaceProps {
   onInspectImage: (image: SerializedGeneratedImage) => void;
   onUseSceneAsWallpaper?: (image: SerializedGeneratedImage) => Promise<void>;
   onOpenAiSetup: () => void;
-  onStartNewChat: () => void;
 }
 
 interface BannerState {
@@ -91,7 +89,6 @@ export function ChatWorkspace({
   onInspectImage,
   onUseSceneAsWallpaper,
   onOpenAiSetup,
-  onStartNewChat,
 }: ChatWorkspaceProps) {
   const [messages, setMessages] = useState<SerializedMessage[]>(chat.messages || []);
   const [input, setInput] = useState("");
@@ -703,15 +700,6 @@ export function ChatWorkspace({
               <span>Add Gemini Key</span>
             </button>
           )}
-
-          <button
-            onClick={onStartNewChat}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-[#c9c5d3] transition hover:border-[#d4af63]/45 hover:text-white"
-            title="Start a brand-new chat thread"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">New</span>
-          </button>
 
           <button
             onClick={() => setWallpaperPreviewMode((v) => !v)}

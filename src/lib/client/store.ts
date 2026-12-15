@@ -26,6 +26,7 @@ export interface ClientAIConfig {
 
 export interface WorkspaceState {
   version: number;
+  updatedAt?: string;
   characters: SerializedCharacter[];
   chats: SerializedChat[];
   personas: SerializedPersona[];
@@ -103,6 +104,7 @@ export const PRESET_WALLPAPERS: SerializedWallpaper[] = [
 export function createEmptyWorkspace(): WorkspaceState {
   return {
     version: 2,
+    updatedAt: "",
     characters: [],
     chats: [],
     personas: [],
@@ -111,6 +113,52 @@ export function createEmptyWorkspace(): WorkspaceState {
     generatedImages: [],
     aiConfig: { ...DEFAULT_AI_CONFIG },
   };
+}
+
+export function normalizeWorkspace(raw: Partial<WorkspaceState> | null | undefined): WorkspaceState {
+  if (!raw) return createEmptyWorkspace();
+  const existingIds = new Set((raw.wallpapers || []).map((w) => w.id));
+  const mergedWallpapers = [
+    ...(raw.wallpapers || []),
+    ...PRESET_WALLPAPERS.filter((p) => !existingIds.has(p.id)),
+  ];
+  return {
+    ...createEmptyWorkspace(),
+    ...raw,
+    wallpapers: mergedWallpapers,
+    aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
+  };
+}
+
+export async function pullCloudWorkspace(): Promise<{
+  workspace: WorkspaceState | null;
+  backend: string;
+}> {
+  try {
+    const res = await fetch("/api/workspace", { cache: "no-store" });
+    if (!res.ok) return { workspace: null, backend: "offline" };
+    const data = await res.json();
+    if (!data?.workspace) return { workspace: null, backend: data?.backend || "cloud" };
+    return {
+      workspace: normalizeWorkspace(data.workspace as Partial<WorkspaceState>),
+      backend: data.backend || "cloud",
+    };
+  } catch {
+    return { workspace: null, backend: "offline" };
+  }
+}
+
+export async function pushCloudWorkspace(state: WorkspaceState): Promise<boolean> {
+  try {
+    const res = await fetch("/api/workspace", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 const DB_NAME = "bound-throne-workspace-v2";

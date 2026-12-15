@@ -143,7 +143,7 @@ export function CharacterProfileView({
                 className="inline-flex items-center gap-2 rounded-xl bg-[#9e1b2a] px-4 py-2 text-xs font-medium text-[#ece7df] shadow-lg shadow-[#9e1b2a]/30 transition hover:bg-[#b82234]"
               >
                 <MessageSquare className="h-4 w-4" />
-                Start New Chat
+                {characterChats.length > 0 ? "Continue Chat" : "Start Chat"}
               </button>
               <button
                 onClick={() => onForkCharacter(character.id)}

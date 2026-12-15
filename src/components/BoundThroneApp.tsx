@@ -21,6 +21,8 @@ import {
   createEmptyWorkspace,
   generateId,
   loadWorkspace,
+  pullCloudWorkspace,
+  pushCloudWorkspace,
   saveWorkspace,
 } from "@/lib/client/store";
 import {
@@ -49,6 +51,7 @@ export function BoundThroneApp() {
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => createEmptyWorkspace());
   const [hydrated, setHydrated] = useState(false);
   const [hasServerGeminiKey, setHasServerGeminiKey] = useState(false);
+  const [cloudSynced, setCloudSynced] = useState(false);
 
   const [view, setView] = useState<ActiveView>("library");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -64,8 +67,14 @@ export function BoundThroneApp() {
   const updateWorkspace = useCallback(
     (updater: (prev: WorkspaceState) => WorkspaceState) => {
       setWorkspace((prev) => {
-        const next = updater(prev);
+        const next: WorkspaceState = {
+          ...updater(prev),
+          updatedAt: new Date().toISOString(),
+        };
         void saveWorkspace(next);
+        void pushCloudWorkspace(next).then((ok) => {
+          if (ok) setCloudSynced(true);
+        });
         return next;
       });
     },
@@ -74,6 +83,56 @@ export function BoundThroneApp() {
 
   useEffect(() => {
     let active = true;
+
+    const syncFromCloud = async (localCurrent: WorkspaceState) => {
+      const { workspace: cloud } = await pullCloudWorkspace();
+      if (!active) return localCurrent;
+
+      if (cloud) {
+        const localTime = localCurrent.updatedAt || "";
+        const cloudTime = cloud.updatedAt || "";
+        const localHasData =
+          localCurrent.characters.length > 0 || localCurrent.chats.length > 0;
+        const cloudHasData =
+          cloud.characters.length > 0 || cloud.chats.length > 0;
+
+        if ((cloudHasData && !localHasData) || (cloudTime && cloudTime > localTime)) {
+          // Preserve local API key if cloud doesn't have one
+          const merged: WorkspaceState = {
+            ...cloud,
+            aiConfig: {
+              ...cloud.aiConfig,
+              geminiApiKey:
+                cloud.aiConfig.geminiApiKey || localCurrent.aiConfig.geminiApiKey,
+            },
+          };
+          setWorkspace(merged);
+          setCloudSynced(true);
+          void saveWorkspace(merged);
+          return merged;
+        }
+
+        if (localHasData && (!cloudHasData || localTime > cloudTime)) {
+          const ok = await pushCloudWorkspace(localCurrent);
+          if (active && ok) setCloudSynced(true);
+        } else {
+          setCloudSynced(true);
+        }
+        return localCurrent;
+      }
+
+      // Cloud is empty: upload local data if this device already has characters/chats
+      if (localCurrent.characters.length > 0 || localCurrent.chats.length > 0) {
+        const stamped = {
+          ...localCurrent,
+          updatedAt: localCurrent.updatedAt || new Date().toISOString(),
+        };
+        const ok = await pushCloudWorkspace(stamped);
+        if (active && ok) setCloudSynced(true);
+      }
+      return localCurrent;
+    };
+
     const init = async () => {
       const [loaded, envRes] = await Promise.all([
         loadWorkspace(),
@@ -86,15 +145,28 @@ export function BoundThroneApp() {
       setHasServerGeminiKey(Boolean(envRes?.hasServerGeminiKey));
       setHydrated(true);
 
+      const finalState = await syncFromCloud(loaded);
+      if (!active) return;
+
       try {
         const lastChatId = window.localStorage.getItem("bt_last_chat_id");
-        if (lastChatId && loaded.chats.some((c) => c.id === lastChatId)) {
+        if (lastChatId && finalState.chats.some((c) => c.id === lastChatId)) {
           setActiveChatId(lastChatId);
           setView("chat");
         }
       } catch {}
     };
     void init();
+
+    const handleFocusSync = () => {
+      if (document.visibilityState === "visible") {
+        loadWorkspace().then((localNow) => {
+          void syncFromCloud(localNow);
+        });
+      }
+    };
+    window.addEventListener("focus", handleFocusSync);
+    document.addEventListener("visibilitychange", handleFocusSync);
 
     let bc: BroadcastChannel | null = null;
     if (typeof window !== "undefined" && "BroadcastChannel" in window) {
@@ -108,6 +180,8 @@ export function BoundThroneApp() {
 
     return () => {
       active = false;
+      window.removeEventListener("focus", handleFocusSync);
+      document.removeEventListener("visibilitychange", handleFocusSync);
       bc?.close();
     };
   }, []);
@@ -347,7 +421,11 @@ export function BoundThroneApp() {
                       isLiveReady ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
                     }`}
                   />
-                  {isLiveReady ? "Gemini Live" : "Add API Key"}
+                  {isLiveReady
+                    ? cloudSynced
+                      ? "Live • Cloud Synced"
+                      : "Gemini Live"
+                    : "Add API Key"}
                 </p>
               </div>
             </button>
@@ -495,7 +573,7 @@ export function BoundThroneApp() {
               (c) => c.characterId === profileChar.id
             )}
             onBack={() => setView("library")}
-            onStartChat={handleCreateNewChat}
+            onStartChat={handleContinueOrStartChat}
             onResumeChat={openChat}
             onEditCharacter={(char) => {
               setEditingCharacter(char);
@@ -562,7 +640,6 @@ export function BoundThroneApp() {
                 onInspectImage={setLightboxImage}
                 onUseSceneAsWallpaper={handleUseSceneAsWallpaper}
                 onOpenAiSetup={() => setView("settings")}
-                onStartNewChat={() => handleCreateNewChat(activeCharacter.id)}
               />
             </div>
 
@@ -673,6 +750,7 @@ export function BoundThroneApp() {
             onResetWorkspace={() => {
               const fresh = createEmptyWorkspace();
               fresh.aiConfig = workspace.aiConfig;
+              fresh.updatedAt = new Date().toISOString();
               setActiveChatId(null);
               setProfileCharacterId(null);
               try {
@@ -680,6 +758,7 @@ export function BoundThroneApp() {
               } catch {}
               setWorkspace(fresh);
               void saveWorkspace(fresh);
+              void pushCloudWorkspace(fresh);
             }}
           />
         )}
@@ -750,8 +829,13 @@ export function BoundThroneApp() {
         </button>
         <button
           onClick={() => {
-            if (activeChat) setView("chat");
-            else setMobileHistoryOpen(true);
+            if (activeChat) {
+              setView("chat");
+            } else if (workspace.chats.length > 0) {
+              openChat(workspace.chats[0].id);
+            } else {
+              setMobileHistoryOpen(true);
+            }
           }}
           className={`flex flex-col items-center gap-0.5 text-[11px] ${
             view === "chat" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
