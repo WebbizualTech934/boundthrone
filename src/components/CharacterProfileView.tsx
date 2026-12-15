@@ -5,8 +5,10 @@ import {
   BookOpen,
   Clock,
   Copy,
+  Eraser,
   Image as ImageIcon,
   MessageSquare,
+  MessageSquarePlus,
   Pencil,
   Shield,
   Trash2,
@@ -29,6 +31,8 @@ interface CharacterProfileViewProps {
   characterChats: SerializedChat[];
   onBack: () => void;
   onStartChat: (characterId: string) => void;
+  onCreateNewChat: (characterId: string) => void;
+  onClearCharacterChat: (characterId: string) => void;
   onResumeChat: (chatId: string) => void;
   onEditCharacter: (character: SerializedCharacter) => void;
   onForkCharacter: (characterId: string) => void;
@@ -44,6 +48,8 @@ export function CharacterProfileView({
   characterChats,
   onBack,
   onStartChat,
+  onCreateNewChat,
+  onClearCharacterChat,
   onResumeChat,
   onEditCharacter,
   onForkCharacter,
@@ -145,6 +151,22 @@ export function CharacterProfileView({
                 <MessageSquare className="h-4 w-4" />
                 {characterChats.length > 0 ? "Continue Chat" : "Start Chat"}
               </button>
+              <button
+                onClick={() => onCreateNewChat(character.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/40 px-3.5 py-2 text-xs text-[#e2dfe8] transition hover:bg-white/10"
+              >
+                <MessageSquarePlus className="h-3.5 w-3.5 text-[#d4af63]" />
+                New Chat
+              </button>
+              {characterChats.length > 0 && (
+                <button
+                  onClick={() => onClearCharacterChat(character.id)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/40 px-3.5 py-2 text-xs text-[#e2dfe8] transition hover:bg-white/10"
+                >
+                  <Eraser className="h-3.5 w-3.5 text-[#d4af63]" />
+                  Clear Chat
+                </button>
+              )}
               <button
                 onClick={() => onForkCharacter(character.id)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#c5a059]/35 bg-[#c5a059]/15 px-3.5 py-2 text-xs font-medium text-[#e6c989] transition hover:bg-[#c5a059]/25"

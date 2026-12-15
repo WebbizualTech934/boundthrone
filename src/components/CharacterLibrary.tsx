@@ -3,13 +3,17 @@
 import { useMemo, useState } from "react";
 import {
   Copy,
+  Eraser,
   Flame,
   MessageSquare,
+  MessageSquarePlus,
+  MoreVertical,
   Pencil,
   Plus,
   Search,
   Shield,
   Sparkles,
+  Trash2,
   User,
 } from "lucide-react";
 import { SerializedCharacter } from "@/lib/types";
@@ -17,23 +21,32 @@ import { SerializedCharacter } from "@/lib/types";
 interface CharacterLibraryProps {
   characters: SerializedCharacter[];
   onStartChat: (characterId: string) => void;
+  onCreateNewChat: (characterId: string) => void;
+  onClearCharacterChat: (characterId: string) => void;
   onViewProfile: (characterId: string) => void;
   onEditCharacter: (character: SerializedCharacter) => void;
   onForkCharacter: (characterId: string) => void;
+  onDeleteCharacter: (characterId: string) => void;
   onCreateCharacter: () => void;
+  onLoadPresets: () => void;
 }
 
 export function CharacterLibrary({
   characters,
   onStartChat,
+  onCreateNewChat,
+  onClearCharacterChat,
   onViewProfile,
   onEditCharacter,
   onForkCharacter,
+  onDeleteCharacter,
   onCreateCharacter,
+  onLoadPresets,
 }: CharacterLibraryProps) {
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState<string>("All");
   const [sortBy, setSortBy] = useState<"recent" | "chats" | "name">("recent");
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -91,13 +104,23 @@ export function CharacterLibrary({
               replies, and generate photorealistic scenes &amp; wallpapers with Gemini AI.
             </p>
           </div>
-          <button
-            onClick={onCreateCharacter}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#b82235] px-5 py-3 text-sm font-semibold text-white shadow-xl shadow-[#b82235]/30 transition hover:bg-[#cf283d]"
-          >
-            <Plus className="h-4 w-4" />
-            New Character
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={onLoadPresets}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d4af63]/40 bg-black/50 px-4 py-3 text-sm font-medium text-[#f0d8a8] backdrop-blur-sm transition hover:bg-[#d4af63]/20"
+              title="Insert preset characters (Kowsalya, Marcus, Elena)"
+            >
+              <Sparkles className="h-4 w-4" />
+              Load Presets
+            </button>
+            <button
+              onClick={onCreateCharacter}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#b82235] px-5 py-3 text-sm font-semibold text-white shadow-xl shadow-[#b82235]/30 transition hover:bg-[#cf283d]"
+            >
+              <Plus className="h-4 w-4" />
+              New Character
+            </button>
+          </div>
         </div>
       </div>
 
@@ -169,13 +192,22 @@ export function CharacterLibrary({
               ? "Create your first realistic character to start chatting live with Gemini AI."
               : "Clear your search or create a new character."}
           </p>
-          <button
-            onClick={onCreateCharacter}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#b82235] px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-[#b82235]/25 transition hover:bg-[#cf283d]"
-          >
-            <Plus className="h-4 w-4" />
-            Create Your First Character
-          </button>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <button
+              onClick={onCreateCharacter}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#b82235] px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-[#b82235]/25 transition hover:bg-[#cf283d]"
+            >
+              <Plus className="h-4 w-4" />
+              Create Your First Character
+            </button>
+            <button
+              onClick={onLoadPresets}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/10 px-4 py-2.5 text-sm font-medium text-[#f0d8a8] transition hover:bg-[#d4af63]/20"
+            >
+              <Sparkles className="h-4 w-4" />
+              Load Preset Characters
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 pb-20 sm:grid-cols-2 lg:grid-cols-3">
@@ -271,7 +303,7 @@ export function CharacterLibrary({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 border-t border-white/5 bg-[#0f0d14] px-3.5 py-2.5">
+              <div className="relative flex items-center justify-between gap-1.5 border-t border-white/5 bg-[#0f0d14] px-3.5 py-2.5">
                 <button
                   onClick={() => onStartChat(char.id)}
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#b82235] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#cf283d]"
@@ -288,18 +320,79 @@ export function CharacterLibrary({
                 </button>
                 <button
                   onClick={() => onEditCharacter(char)}
-                  className="rounded-lg border border-white/10 p-1.5 text-[#9a91a4] transition hover:border-white/20 hover:text-white"
-                  title="Edit in Studio"
+                  className="rounded-lg border border-white/10 p-2 text-[#a5a1b0] transition hover:border-white/25 hover:text-white"
+                  title="Edit Character"
                 >
-                  <Pencil className="h-3.5 w-3.5" />
+                  <Pencil className="h-4 w-4" />
                 </button>
                 <button
-                  onClick={() => onForkCharacter(char.id)}
-                  className="rounded-lg border border-white/10 p-1.5 text-[#9a91a4] transition hover:border-white/20 hover:text-white"
-                  title="Fork Character"
+                  onClick={() =>
+                    setOpenMenuId((prev) => (prev === char.id ? null : char.id))
+                  }
+                  className="rounded-lg border border-white/10 p-2 text-[#a5a1b0] transition hover:border-[#d4af63]/45 hover:text-white"
+                  title="More actions (New Chat, Clear Chat, Delete)"
                 >
-                  <Copy className="h-3.5 w-3.5" />
+                  <MoreVertical className="h-4 w-4" />
                 </button>
+
+                {openMenuId === char.id && (
+                  <div
+                    className="absolute bottom-14 right-3 z-30 w-48 overflow-hidden rounded-xl border border-white/15 bg-[#161622] py-1 shadow-2xl"
+                    onMouseLeave={() => setOpenMenuId(null)}
+                  >
+                    <button
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onCreateNewChat(char.id);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#eceaf0] hover:bg-white/10"
+                    >
+                      <MessageSquarePlus className="h-3.5 w-3.5 text-[#d4af63]" />
+                      New Chat
+                    </button>
+                    <button
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onClearCharacterChat(char.id);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#eceaf0] hover:bg-white/10"
+                    >
+                      <Eraser className="h-3.5 w-3.5 text-[#d4af63]" />
+                      Clear Chat
+                    </button>
+                    <button
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onEditCharacter(char);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#eceaf0] hover:bg-white/10"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-[#a5a1b0]" />
+                      Edit Character
+                    </button>
+                    <button
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onForkCharacter(char.id);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#eceaf0] hover:bg-white/10"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-[#a5a1b0]" />
+                      Duplicate
+                    </button>
+                    <div className="my-1 border-t border-white/10" />
+                    <button
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onDeleteCharacter(char.id);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#f2b5bd] hover:bg-[#b82235]/25"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete Character
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}

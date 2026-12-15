@@ -1,13 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Compass,
+  Eraser,
+  Eye,
   Flame,
   Image as ImageIcon,
   MessageSquare,
+  MoreVertical,
+  Pencil,
   Plus,
   Settings,
   Trash2,
@@ -16,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   ClientAIConfig,
+  PRESET_CHARACTERS,
   WorkspaceState,
   createChatRecord,
   createEmptyWorkspace,
@@ -64,6 +70,37 @@ export function BoundThroneApp() {
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<SerializedCharacter | null>(null);
   const [lightboxImage, setLightboxImage] = useState<SerializedGeneratedImage | null>(null);
+
+  // Long-press / Context menu state for Recent Chats
+  const [chatMenuTarget, setChatMenuTarget] = useState<SerializedChat | null>(null);
+  const [renameChatDraft, setRenameChatDraft] = useState("");
+  const [isRenamingChat, setIsRenamingChat] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  function startChatLongPress(chat: SerializedChat) {
+    longPressTriggeredRef.current = false;
+    if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      setChatMenuTarget(chat);
+      setRenameChatDraft(chat.title);
+      setIsRenamingChat(false);
+    }, 500);
+  }
+
+  function cancelChatLongPress() {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }
+
+  function openChatContextMenu(chat: SerializedChat) {
+    setChatMenuTarget(chat);
+    setRenameChatDraft(chat.title);
+    setIsRenamingChat(false);
+  }
 
   const updateWorkspace = useCallback(
     (updater: (prev: WorkspaceState) => WorkspaceState) => {
@@ -232,6 +269,84 @@ export function BoundThroneApp() {
       chats: [newChat, ...prev.chats],
     }));
     openChat(newChat.id);
+  }
+
+  function handleClearChatById(chatId: string) {
+    const target = workspace.chats.find((c) => c.id === chatId);
+    if (!target) return;
+    const char = workspace.characters.find((x) => x.id === target.characterId);
+    const now = new Date().toISOString();
+    const freshMessages = char?.greeting?.trim()
+      ? [
+          {
+            id: generateId("msg"),
+            chatId: target.id,
+            role: "assistant" as const,
+            orderIndex: 0,
+            activeIndex: 0,
+            isPinned: false,
+            createdAt: now,
+            alternatives: [
+              {
+                id: generateId("alt"),
+                content: char.greeting.trim(),
+                createdAt: now,
+                model: "greeting",
+              },
+            ],
+            generatedImages: [],
+          },
+        ]
+      : [];
+    updateWorkspace((prev) => ({
+      ...prev,
+      chats: prev.chats.map((c) =>
+        c.id === chatId
+          ? {
+              ...c,
+              messages: freshMessages,
+              updatedAt: now,
+              _count: { messages: freshMessages.length },
+            }
+          : c
+      ),
+    }));
+  }
+
+  function handleClearCharacterChat(characterId: string) {
+    const existing = workspace.chats.find((c) => c.characterId === characterId);
+    if (existing) {
+      handleClearChatById(existing.id);
+      openChat(existing.id);
+    } else {
+      handleCreateNewChat(characterId);
+    }
+  }
+
+  function handleRenameChat(chatId: string, newTitle: string) {
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    updateWorkspace((prev) => ({
+      ...prev,
+      chats: prev.chats.map((c) =>
+        c.id === chatId ? { ...c, title: trimmed, updatedAt: new Date().toISOString() } : c
+      ),
+    }));
+  }
+
+  function handleLoadPresetCharacters() {
+    updateWorkspace((prev) => {
+      const existingIds = new Set(prev.characters.map((c) => c.id));
+      const existingNames = new Set(prev.characters.map((c) => c.name.toLowerCase()));
+      const toAdd = PRESET_CHARACTERS.filter(
+        (p) => !existingIds.has(p.id) && !existingNames.has(p.name.toLowerCase())
+      );
+      if (toAdd.length === 0) return prev;
+      return {
+        ...prev,
+        characters: [...toAdd, ...prev.characters],
+      };
+    });
   }
 
   function handleDeleteChat(chatId: string) {
@@ -526,8 +641,21 @@ export function BoundThroneApp() {
                   return (
                     <div
                       key={c.id}
-                      onClick={() => openChat(c.id)}
-                      className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition ${
+                      onClick={() => {
+                        if (longPressTriggeredRef.current) {
+                          longPressTriggeredRef.current = false;
+                          return;
+                        }
+                        openChat(c.id);
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        openChatContextMenu(c);
+                      }}
+                      onTouchStart={() => startChatLongPress(c)}
+                      onTouchEnd={cancelChatLongPress}
+                      onTouchMove={cancelChatLongPress}
+                      className={`group flex cursor-pointer select-none items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition ${
                         isCurrent
                           ? "border border-[#d4af63]/35 bg-[#1c1c28] text-white"
                           : "border border-transparent text-[#c2becc] hover:bg-white/5 hover:text-white"
@@ -545,12 +673,12 @@ export function BoundThroneApp() {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleDeleteChat(c.id);
+                          openChatContextMenu(c);
                         }}
-                        className="hidden rounded p-1 text-[#a5a1b0] hover:text-[#f2b5bd] group-hover:block"
-                        title="Delete chat"
+                        className="rounded p-1 text-[#a5a1b0] opacity-60 hover:bg-white/10 hover:text-white group-hover:opacity-100"
+                        title="Chat options (View, Rename, Clear, Delete)"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <MoreVertical className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   );
@@ -571,6 +699,8 @@ export function BoundThroneApp() {
           <CharacterLibrary
             characters={charactersWithCounts}
             onStartChat={handleContinueOrStartChat}
+            onCreateNewChat={handleCreateNewChat}
+            onClearCharacterChat={handleClearCharacterChat}
             onViewProfile={(id) => {
               setProfileCharacterId(id);
               setView("profile");
@@ -580,10 +710,12 @@ export function BoundThroneApp() {
               setStudioOpen(true);
             }}
             onForkCharacter={handleForkCharacter}
+            onDeleteCharacter={handleDeleteCharacter}
             onCreateCharacter={() => {
               setEditingCharacter(null);
               setStudioOpen(true);
             }}
+            onLoadPresets={handleLoadPresetCharacters}
           />
         ) : view === "profile" && profileChar ? (
           <CharacterProfileView
@@ -599,6 +731,8 @@ export function BoundThroneApp() {
             )}
             onBack={() => setView("library")}
             onStartChat={handleContinueOrStartChat}
+            onCreateNewChat={handleCreateNewChat}
+            onClearCharacterChat={handleClearCharacterChat}
             onResumeChat={openChat}
             onEditCharacter={(char) => {
               setEditingCharacter(char);
@@ -845,21 +979,46 @@ export function BoundThroneApp() {
                 workspace.chats.map((c) => {
                   const char = workspace.characters.find((x) => x.id === c.characterId);
                   return (
-                    <button
+                    <div
                       key={c.id}
-                      onClick={() => openChat(c.id)}
-                      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs ${
+                      onClick={() => {
+                        if (longPressTriggeredRef.current) {
+                          longPressTriggeredRef.current = false;
+                          return;
+                        }
+                        openChat(c.id);
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        openChatContextMenu(c);
+                      }}
+                      onTouchStart={() => startChatLongPress(c)}
+                      onTouchEnd={cancelChatLongPress}
+                      onTouchMove={cancelChatLongPress}
+                      className={`flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs ${
                         activeChatId === c.id
                           ? "border border-[#d4af63]/35 bg-[#1c1c28] text-white"
                           : "bg-white/5 text-[#d5d2de]"
                       }`}
                     >
-                      <MessageSquare className="h-4 w-4 shrink-0 text-[#d4af63]" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{char?.name || "Character"}</p>
-                        <p className="truncate text-[11px] text-[#a5a1b0]">{c.title}</p>
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <MessageSquare className="h-4 w-4 shrink-0 text-[#d4af63]" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium">{char?.name || "Character"}</p>
+                          <p className="truncate text-[11px] text-[#a5a1b0]">{c.title}</p>
+                        </div>
                       </div>
-                    </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openChatContextMenu(c);
+                        }}
+                        className="rounded-lg p-1.5 text-[#a5a1b0] hover:bg-white/10 hover:text-white"
+                        aria-label="Chat actions"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </button>
+                    </div>
                   );
                 })
               )}
@@ -937,6 +1096,114 @@ export function BoundThroneApp() {
           }}
           onSaved={handleSaveCharacter}
         />
+      )}
+
+      {/* Recent Chat Long-Press / Context Action Sheet */}
+      {chatMenuTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 backdrop-blur-sm sm:items-center"
+          onClick={() => setChatMenuTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/15 bg-[#151520] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+              <div className="min-w-0">
+                <p className="truncate font-display text-sm font-bold text-white">
+                  {workspace.characters.find((x) => x.id === chatMenuTarget.characterId)
+                    ?.name || "Chat"}
+                </p>
+                <p className="truncate text-xs text-[#a5a1b0]">{chatMenuTarget.title}</p>
+              </div>
+              <button
+                onClick={() => setChatMenuTarget(null)}
+                className="rounded-lg p-1 text-[#a5a1b0] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {isRenamingChat ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleRenameChat(chatMenuTarget.id, renameChatDraft);
+                  setChatMenuTarget(null);
+                }}
+                className="space-y-3 p-4"
+              >
+                <label className="text-xs font-medium text-[#c9c5d3]">
+                  Edit Chat Title
+                </label>
+                <input
+                  value={renameChatDraft}
+                  autoFocus
+                  onChange={(e) => setRenameChatDraft(e.target.value)}
+                  className="w-full rounded-xl border border-[#d4af63]/50 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsRenamingChat(false)}
+                    className="rounded-xl border border-white/12 px-3 py-2 text-xs text-[#c9c5d3]"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#b82235] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    <Check className="h-3.5 w-3.5" /> Save Title
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="divide-y divide-white/5 p-2">
+                <button
+                  onClick={() => {
+                    const id = chatMenuTarget.id;
+                    setChatMenuTarget(null);
+                    openChat(id);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm text-white hover:bg-white/10"
+                >
+                  <Eye className="h-4 w-4 text-[#d4af63]" />
+                  View / Open Chat
+                </button>
+                <button
+                  onClick={() => setIsRenamingChat(true)}
+                  className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm text-white hover:bg-white/10"
+                >
+                  <Pencil className="h-4 w-4 text-[#d4af63]" />
+                  Edit Chat Title
+                </button>
+                <button
+                  onClick={() => {
+                    const id = chatMenuTarget.id;
+                    setChatMenuTarget(null);
+                    handleClearChatById(id);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm text-white hover:bg-white/10"
+                >
+                  <Eraser className="h-4 w-4 text-amber-300" />
+                  Clear Chat Messages
+                </button>
+                <button
+                  onClick={() => {
+                    const id = chatMenuTarget.id;
+                    setChatMenuTarget(null);
+                    handleDeleteChat(id);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm text-[#f2b5bd] hover:bg-[#b82235]/25"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete Chat
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Scene Lightbox */}
