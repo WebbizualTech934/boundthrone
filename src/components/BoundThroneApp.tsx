@@ -9,7 +9,6 @@ import {
   Eraser,
   Eye,
   Flame,
-  Image as ImageIcon,
   MessageSquare,
   MoreVertical,
   Pencil,
@@ -37,9 +36,7 @@ import {
   SerializedGeneratedImage,
   SerializedMemory,
   SerializedPersona,
-  SerializedWallpaper,
   ToneControls,
-  WallpaperSettings,
 } from "@/lib/types";
 import { CharacterLibrary } from "./CharacterLibrary";
 import { CharacterProfileView } from "./CharacterProfileView";
@@ -49,9 +46,8 @@ import { ImageLightbox } from "./ImageLightbox";
 import { PersonaManagerView } from "./PersonaManagerView";
 import { RightInspectorPanel } from "./RightInspectorPanel";
 import { SettingsView } from "./SettingsView";
-import { WallpaperManagerView } from "./WallpaperManagerView";
 
-type ActiveView = "library" | "chat" | "profile" | "wallpapers" | "personas" | "settings";
+type ActiveView = "library" | "chat" | "profile" | "personas" | "settings";
 
 export function BoundThroneApp() {
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => createEmptyWorkspace());
@@ -376,19 +372,11 @@ export function BoundThroneApp() {
     }
   }
 
-  function handleSaveCharacter(
-    saved: SerializedCharacter,
-    createdWallpaper?: SerializedWallpaper
-  ) {
+  function handleSaveCharacter(saved: SerializedCharacter) {
     updateWorkspace((prev) => {
       const exists = prev.characters.some((c) => c.id === saved.id);
-      const nextWallpapers =
-        createdWallpaper && !prev.wallpapers.some((w) => w.id === createdWallpaper.id)
-          ? [createdWallpaper, ...prev.wallpapers]
-          : prev.wallpapers;
       return {
         ...prev,
-        wallpapers: nextWallpapers,
         characters: exists
           ? prev.characters.map((c) => (c.id === saved.id ? saved : c))
           : [saved, ...prev.characters],
@@ -472,8 +460,6 @@ export function BoundThroneApp() {
 
   async function handleUpdateActiveChat(patch: {
     personaId?: string | null;
-    wallpaperOverrideId?: string | null;
-    wallpaperSettings?: WallpaperSettings;
     memorySummaryOverride?: string | null;
   }) {
     if (!activeChatId) return;
@@ -503,31 +489,6 @@ export function BoundThroneApp() {
     }));
   }
 
-  async function handleUseSceneAsWallpaper(image: SerializedGeneratedImage) {
-    const newWp: SerializedWallpaper = {
-      id: generateId("wp"),
-      name: `Scene: ${image.scenePrompt.slice(0, 32)}`,
-      url: image.imageUrl,
-      isPreset: false,
-      category: "Generated Scene",
-      defaultBlur: 3,
-      defaultDim: 52,
-      defaultVignette: 66,
-      characterId: image.characterId,
-      createdAt: new Date().toISOString(),
-    };
-    updateWorkspace((prev) => ({
-      ...prev,
-      wallpapers: [newWp, ...prev.wallpapers],
-      chats: activeChatId
-        ? prev.chats.map((c) =>
-            c.id === activeChatId ? { ...c, wallpaperOverrideId: newWp.id } : c
-          )
-        : prev.chats,
-    }));
-    setLightboxImage(null);
-  }
-
   const isLiveReady =
     workspace.aiConfig.provider === "openai-compatible"
       ? Boolean(workspace.aiConfig.llmBaseUrl.trim())
@@ -535,7 +496,6 @@ export function BoundThroneApp() {
 
   const navItems: { id: ActiveView; label: string; icon: typeof Compass }[] = [
     { id: "library", label: "My Characters", icon: Compass },
-    { id: "wallpapers", label: "AI Wallpapers", icon: ImageIcon },
     { id: "personas", label: "My Profile", icon: User },
     { id: "settings", label: "Admin & Stats", icon: Settings },
   ];
@@ -739,7 +699,6 @@ export function BoundThroneApp() {
             gallery={workspace.generatedImages.filter(
               (g) => g.characterId === profileChar.id
             )}
-            wallpapers={workspace.wallpapers}
             characterChats={workspace.chats.filter(
               (c) => c.characterId === profileChar.id
             )}
@@ -764,7 +723,6 @@ export function BoundThroneApp() {
                 chat={activeChat}
                 character={activeCharacter}
                 memories={activeMemories}
-                wallpapers={workspace.wallpapers}
                 aiConfig={workspace.aiConfig}
                 hasServerGeminiKey={hasServerGeminiKey}
                 showInspector={showInspector}
@@ -811,7 +769,6 @@ export function BoundThroneApp() {
                   }));
                 }}
                 onInspectImage={setLightboxImage}
-                onUseSceneAsWallpaper={handleUseSceneAsWallpaper}
                 onOpenAiSetup={() => setView("settings")}
               />
             </div>
@@ -822,7 +779,6 @@ export function BoundThroneApp() {
                   chat={activeChat}
                   character={activeCharacter}
                   memories={activeMemories}
-                  wallpapers={workspace.wallpapers}
                   personas={workspace.personas}
                   aiConfig={workspace.aiConfig}
                   onClose={() => setShowInspector(false)}
@@ -853,7 +809,6 @@ export function BoundThroneApp() {
                     chat={activeChat}
                     character={activeCharacter}
                     memories={activeMemories}
-                    wallpapers={workspace.wallpapers}
                     personas={workspace.personas}
                     aiConfig={workspace.aiConfig}
                     onClose={() => setShowInspector(false)}
@@ -872,23 +827,6 @@ export function BoundThroneApp() {
               </div>
             )}
           </div>
-        ) : view === "wallpapers" ? (
-          <WallpaperManagerView
-            wallpapers={workspace.wallpapers}
-            characters={workspace.characters}
-            aiConfig={workspace.aiConfig}
-            onWallpapersChange={(wallpapers) =>
-              updateWorkspace((prev) => ({ ...prev, wallpapers }))
-            }
-            onAssignToCharacter={async (characterId, wallpaperId) => {
-              updateWorkspace((prev) => ({
-                ...prev,
-                characters: prev.characters.map((c) =>
-                  c.id === characterId ? { ...c, defaultWallpaperId: wallpaperId } : c
-                ),
-              }));
-            }}
-          />
         ) : view === "personas" ? (
           <PersonaManagerView
             personas={workspace.personas}
@@ -1070,15 +1008,6 @@ export function BoundThroneApp() {
           <span>Chats</span>
         </button>
         <button
-          onClick={() => setView("wallpapers")}
-          className={`flex flex-col items-center gap-0.5 text-[11px] ${
-            view === "wallpapers" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
-          }`}
-        >
-          <ImageIcon className="h-5 w-5" />
-          <span>Walls</span>
-        </button>
-        <button
           onClick={() => setView("personas")}
           className={`flex flex-col items-center gap-0.5 text-[11px] ${
             view === "personas" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
@@ -1102,7 +1031,6 @@ export function BoundThroneApp() {
       {studioOpen && (
         <CharacterStudioModal
           character={editingCharacter}
-          wallpapers={workspace.wallpapers}
           aiConfig={workspace.aiConfig}
           onClose={() => {
             setStudioOpen(false);
@@ -1224,7 +1152,6 @@ export function BoundThroneApp() {
       <ImageLightbox
         image={lightboxImage}
         onClose={() => setLightboxImage(null)}
-        onUseAsWallpaper={handleUseSceneAsWallpaper}
       />
     </div>
   );

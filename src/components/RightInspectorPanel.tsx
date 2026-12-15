@@ -3,7 +3,6 @@
 import { useState } from "react";
 import {
   BookOpen,
-  Image as ImageIcon,
   Plus,
   Save,
   Sliders,
@@ -20,23 +19,18 @@ import {
   SerializedChat,
   SerializedMemory,
   SerializedPersona,
-  SerializedWallpaper,
   ToneControls,
-  WallpaperSettings,
 } from "@/lib/types";
 
 interface RightInspectorPanelProps {
   chat: SerializedChat;
   character: SerializedCharacter;
   memories: SerializedMemory[];
-  wallpapers: SerializedWallpaper[];
   personas: SerializedPersona[];
   aiConfig: ClientAIConfig;
   onClose?: () => void;
   onUpdateChat: (patch: {
     personaId?: string | null;
-    wallpaperOverrideId?: string | null;
-    wallpaperSettings?: WallpaperSettings;
     memorySummaryOverride?: string | null;
   }) => Promise<void>;
   onUpdateCharacterTone: (toneControls: ToneControls) => Promise<void>;
@@ -47,7 +41,6 @@ export function RightInspectorPanel({
   chat,
   character,
   memories,
-  wallpapers,
   personas,
   aiConfig,
   onClose,
@@ -55,12 +48,11 @@ export function RightInspectorPanel({
   onUpdateCharacterTone,
   onMemoriesChange,
 }: RightInspectorPanelProps) {
-  const [tab, setTab] = useState<"lore" | "memory" | "backdrop">("lore");
+  const [tab, setTab] = useState<"lore" | "memory">("lore");
   const [tone, setTone] = useState<ToneControls>(character.toneControls);
   const [memorySummary, setMemorySummary] = useState(
     chat.memorySummaryOverride ?? character.memorySummary ?? ""
   );
-  const [wpSettings, setWpSettings] = useState<WallpaperSettings>(chat.wallpaperSettings);
   const [newMemTitle, setNewMemTitle] = useState("");
   const [newMemContent, setNewMemContent] = useState("");
   const [newMemKeywords, setNewMemKeywords] = useState("");
@@ -158,7 +150,7 @@ export function RightInspectorPanel({
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-3 border-b border-white/10 bg-[#0d0b11] p-1 text-xs">
+      <div className="grid grid-cols-2 border-b border-white/10 bg-[#0d0b11] p-1 text-xs">
         <button
           onClick={() => setTab("lore")}
           className={`flex items-center justify-center gap-1 rounded-lg py-1.5 transition ${
@@ -178,16 +170,6 @@ export function RightInspectorPanel({
           }`}
         >
           <BookOpen className="h-3.5 w-3.5" /> Memory
-        </button>
-        <button
-          onClick={() => setTab("backdrop")}
-          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 transition ${
-            tab === "backdrop"
-              ? "bg-[#1e1926] font-medium text-[#e6c989]"
-              : "text-[#9a91a4] hover:text-white"
-          }`}
-        >
-          <ImageIcon className="h-3.5 w-3.5" /> Scene
         </button>
       </div>
 
@@ -420,96 +402,6 @@ export function RightInspectorPanel({
               ))}
             </div>
           </>
-        )}
-
-        {tab === "backdrop" && (
-          <div className="space-y-4">
-            <div>
-              <label className="text-[11px] uppercase tracking-wider text-[#9a91a4]">
-                Thread Wallpaper Override
-              </label>
-              <select
-                value={chat.wallpaperOverrideId || ""}
-                onChange={(e) =>
-                  onUpdateChat({ wallpaperOverrideId: e.target.value || null })
-                }
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-xs text-[#ece7df] outline-none"
-              >
-                <option value="">Use Character Default</option>
-                {wallpapers.map((wp) => (
-                  <option key={wp.id} value={wp.id}>
-                    {wp.name} ({wp.category})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-3 rounded-xl border border-white/10 bg-[#15121b] p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-[#ece7df]">Atmosphere Sliders</span>
-                <button
-                  onClick={() => onUpdateChat({ wallpaperSettings: wpSettings })}
-                  className="rounded-md bg-[#c5a059]/20 px-2 py-1 text-[11px] text-[#e6c989] hover:bg-[#c5a059]/30"
-                >
-                  Save
-                </button>
-              </div>
-              <div>
-                <div className="flex justify-between text-[#b7afbf]">
-                  <span>Blur</span>
-                  <span className="text-[#c5a059]">{wpSettings.blur}px</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={20}
-                  value={wpSettings.blur}
-                  onChange={(e) => {
-                    const next = { ...wpSettings, blur: Number(e.target.value) };
-                    setWpSettings(next);
-                    onUpdateChat({ wallpaperSettings: next });
-                  }}
-                  className="w-full accent-[#c5a059]"
-                />
-              </div>
-              <div>
-                <div className="flex justify-between text-[#b7afbf]">
-                  <span>Dim Overlay</span>
-                  <span className="text-[#c5a059]">{wpSettings.dim}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={90}
-                  value={wpSettings.dim}
-                  onChange={(e) => {
-                    const next = { ...wpSettings, dim: Number(e.target.value) };
-                    setWpSettings(next);
-                    onUpdateChat({ wallpaperSettings: next });
-                  }}
-                  className="w-full accent-[#9e1b2a]"
-                />
-              </div>
-              <div>
-                <div className="flex justify-between text-[#b7afbf]">
-                  <span>Vignette</span>
-                  <span className="text-[#c5a059]">{wpSettings.vignette}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={wpSettings.vignette}
-                  onChange={(e) => {
-                    const next = { ...wpSettings, vignette: Number(e.target.value) };
-                    setWpSettings(next);
-                    onUpdateChat({ wallpaperSettings: next });
-                  }}
-                  className="w-full accent-[#9e1b2a]"
-                />
-              </div>
-            </div>
-          </div>
         )}
       </div>
     </aside>

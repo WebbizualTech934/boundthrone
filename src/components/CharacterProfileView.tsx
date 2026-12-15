@@ -19,7 +19,6 @@ import {
   SerializedChat,
   SerializedGeneratedImage,
   SerializedMemory,
-  SerializedWallpaper,
 } from "@/lib/types";
 import { RoleplayText } from "./RoleplayText";
 
@@ -27,7 +26,6 @@ interface CharacterProfileViewProps {
   character: SerializedCharacter | null;
   memories: SerializedMemory[];
   gallery: SerializedGeneratedImage[];
-  wallpapers: SerializedWallpaper[];
   characterChats: SerializedChat[];
   onBack: () => void;
   onStartChat: (characterId: string) => void;
@@ -44,7 +42,6 @@ export function CharacterProfileView({
   character,
   memories,
   gallery,
-  wallpapers,
   characterChats,
   onBack,
   onStartChat,
@@ -70,8 +67,6 @@ export function CharacterProfileView({
     );
   }
 
-  const heroWallpaper = wallpapers.find((w) => w.id === character.defaultWallpaperId);
-
   return (
     <div className="h-full overflow-y-auto px-4 py-6 pb-24 sm:px-8">
       <button
@@ -82,18 +77,8 @@ export function CharacterProfileView({
         Back to Character Library
       </button>
 
-      {/* Full-Bleed Wallpaper Hero Card */}
-      <div className="relative overflow-hidden rounded-2xl border border-[#c5a059]/25 bg-[#120f17] p-6 shadow-2xl">
-        {heroWallpaper && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={heroWallpaper.url}
-            alt={heroWallpaper.name}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35 blur-[2px]"
-          />
-        )}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0b090f] via-[#120e18]/85 to-[#0b090f]/45" />
-
+      {/* Clean Dark Profile Hero Card */}
+      <div className="relative overflow-hidden rounded-2xl border border-white/12 bg-gradient-to-br from-[#191622] via-[#13131b] to-[#0b0b10] p-6 shadow-2xl">
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-start">
           <div className="h-32 w-32 shrink-0 overflow-hidden rounded-2xl border border-[#c5a059]/45 bg-[#09080c] shadow-2xl">
             {character.avatarUrl ? (
@@ -119,11 +104,6 @@ export function CharacterProfileView({
               <span className="rounded-full border border-[#c5a059]/35 bg-black/50 px-2.5 py-0.5 text-[11px] text-[#e6c989]">
                 Cadence: {character.toneControls.dialogueCadence}
               </span>
-              {heroWallpaper && (
-                <span className="rounded-full border border-white/10 bg-black/50 px-2.5 py-0.5 text-[11px] text-[#b7afbf]">
-                  Backdrop: {heroWallpaper.name}
-                </span>
-              )}
             </div>
             <h1 className="font-display mt-2 text-2xl font-semibold text-[#f5efe6] sm:text-3xl">
               {character.name}

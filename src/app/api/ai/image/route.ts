@@ -4,8 +4,9 @@ import { z } from "zod";
 import { GeminiImageProvider, OpenAICompatibleImageProvider } from "@/lib/image/providers";
 
 const aiImageSchema = z.object({
-  characterName: z.string().optional().default("Environment"),
+  characterName: z.string().optional().default("Character"),
   scenePrompt: z.string().min(3).max(800),
+  aspect: z.enum(["square", "wide"]).optional().default("wide"),
   priorScenePrompt: z.string().nullable().optional(),
   visualAnchor: z
     .object({
@@ -188,10 +189,15 @@ export async function POST(req: Request) {
     );
 
     const seed = Number.parseInt(sceneHash.slice(0, 7), 16) % 999999;
-    const finalPrompt = `${refinedPrompt}, photorealistic 35mm cinema still, ultra realistic, natural lighting, no text`;
+    const isSquare = body.aspect === "square";
+    const width = isSquare ? 768 : 1280;
+    const height = isSquare ? 768 : 720;
+    const finalPrompt = isSquare
+      ? `${refinedPrompt}, photorealistic 35mm close-up portrait photography, 50mm f/1.4, natural skin texture, crisp focus, no text`
+      : `${refinedPrompt}, photorealistic 35mm cinema still, ultra realistic, natural lighting, no text`;
     const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
       finalPrompt
-    )}?width=1280&height=720&nologo=true&seed=${seed}`;
+    )}?width=${width}&height=${height}&nologo=true&seed=${seed}`;
 
     // Warm the image URL cleanly with a quick HEAD/GET check
     await fetch(imageUrl, { method: "HEAD" }).catch(() => {});

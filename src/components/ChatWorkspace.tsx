@@ -7,8 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  Eye,
-  EyeOff,
   FastForward,
   GitBranch,
   Image as ImageIcon,
@@ -39,7 +37,6 @@ import {
   SerializedGeneratedImage,
   SerializedMemory,
   SerializedMessage,
-  SerializedWallpaper,
   extractScenePrompts,
 } from "@/lib/types";
 import { RoleplayText } from "./RoleplayText";
@@ -48,7 +45,6 @@ interface ChatWorkspaceProps {
   chat: SerializedChat;
   character: SerializedCharacter;
   memories: SerializedMemory[];
-  wallpapers: SerializedWallpaper[];
   aiConfig: ClientAIConfig;
   hasServerGeminiKey: boolean;
   showInspector: boolean;
@@ -60,7 +56,6 @@ interface ChatWorkspaceProps {
   onPinMemory: (content: string, orderIndex: number) => void;
   onSceneGenerated: (image: SerializedGeneratedImage) => void;
   onInspectImage: (image: SerializedGeneratedImage) => void;
-  onUseSceneAsWallpaper?: (image: SerializedGeneratedImage) => Promise<void>;
   onOpenAiSetup: () => void;
 }
 
@@ -75,7 +70,6 @@ export function ChatWorkspace({
   chat,
   character,
   memories,
-  wallpapers,
   aiConfig,
   hasServerGeminiKey,
   showInspector,
@@ -87,7 +81,6 @@ export function ChatWorkspace({
   onPinMemory,
   onSceneGenerated,
   onInspectImage,
-  onUseSceneAsWallpaper,
   onOpenAiSetup,
 }: ChatWorkspaceProps) {
   const messages = useMemo(() => chat.messages || [], [chat.messages]);
@@ -96,7 +89,6 @@ export function ChatWorkspace({
   const [streamingText, setStreamingText] = useState("");
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   const [banner, setBanner] = useState<BannerState | null>(null);
-  const [wallpaperPreviewMode, setWallpaperPreviewMode] = useState(false);
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(chat.title);
@@ -135,18 +127,6 @@ export function ChatWorkspace({
     aiConfig.provider === "openai-compatible"
       ? Boolean(aiConfig.llmBaseUrl.trim())
       : Boolean(aiConfig.geminiApiKey.trim() || hasServerGeminiKey);
-
-  const activeWallpaper = useMemo(() => {
-    if (chat.wallpaperOverride) return chat.wallpaperOverride;
-    if (chat.wallpaperOverrideId) {
-      const found = wallpapers.find((w) => w.id === chat.wallpaperOverrideId);
-      if (found) return found;
-    }
-    if (character.defaultWallpaperId) {
-      return wallpapers.find((w) => w.id === character.defaultWallpaperId) || null;
-    }
-    return null;
-  }, [chat.wallpaperOverride, chat.wallpaperOverrideId, character.defaultWallpaperId, wallpapers]);
 
   function commitMessages(next: SerializedMessage[], titleOverride?: string) {
     messagesRef.current = next;
@@ -594,36 +574,8 @@ export function ChatWorkspace({
     }
   }
 
-  const wpBlur = wallpaperPreviewMode ? 0 : chat.wallpaperSettings.blur;
-  const wpDim = wallpaperPreviewMode ? 12 : chat.wallpaperSettings.dim;
-  const wpVignette = wallpaperPreviewMode ? 35 : chat.wallpaperSettings.vignette;
-
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-[#0a0a0e]">
-      {/* Dynamic Per-Character / Per-Thread Wallpaper Layer */}
-      {activeWallpaper && (
-        <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={activeWallpaper.url}
-            alt={activeWallpaper.name}
-            className="h-full w-full scale-105 object-cover transition-all duration-300"
-            style={{ filter: `blur(${wpBlur}px)` }}
-          />
-          <div
-            className="absolute inset-0 transition-all duration-300"
-            style={{ backgroundColor: `rgba(10, 10, 14, ${wpDim / 100})` }}
-          />
-          <div
-            className="absolute inset-0 transition-all duration-300"
-            style={{
-              background: `radial-gradient(circle, transparent 32%, rgba(0,0,0,${wpVignette / 100}) 100%)`,
-            }}
-          />
-          <div className="bt-grain absolute inset-0 opacity-60" />
-        </div>
-      )}
-
       {/* Sticky Chat Header */}
       <header className="relative z-20 flex items-center justify-between border-b border-white/10 bg-[#101018]/88 px-3 py-2.5 backdrop-blur-md sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -701,23 +653,6 @@ export function ChatWorkspace({
           )}
 
           <button
-            onClick={() => setWallpaperPreviewMode((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
-              wallpaperPreviewMode
-                ? "border-[#d4af63] bg-[#d4af63]/20 text-[#f0d8a8]"
-                : "border-white/10 bg-white/5 text-[#c9c5d3] hover:text-white"
-            }`}
-            title="Toggle Wallpaper Preview"
-          >
-            {wallpaperPreviewMode ? (
-              <EyeOff className="h-3.5 w-3.5" />
-            ) : (
-              <Eye className="h-3.5 w-3.5" />
-            )}
-            <span className="hidden sm:inline">Backdrop</span>
-          </button>
-
-          <button
             onClick={onToggleInspector}
             className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
               showInspector
@@ -733,7 +668,7 @@ export function ChatWorkspace({
       </header>
 
       {/* Non-Blocking Banner */}
-      {banner && !wallpaperPreviewMode && (
+      {banner && (
         <div
           className={`relative z-20 mx-3 mt-3 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm backdrop-blur-md sm:mx-6 ${
             banner.type === "rate_limit" || banner.type === "missing_key"
@@ -775,11 +710,7 @@ export function ChatWorkspace({
       )}
 
       {/* Messages Feed */}
-      <div
-        className={`relative z-10 flex-1 overflow-y-auto px-3 py-5 transition-opacity duration-300 sm:px-6 ${
-          wallpaperPreviewMode ? "pointer-events-none opacity-10" : "opacity-100"
-        }`}
-      >
+      <div className="relative z-10 flex-1 overflow-y-auto px-3 py-5 sm:px-6">
         <div className="mx-auto max-w-3xl space-y-5 pb-4">
           {messages.length === 0 && !streaming && (
             <div className="rounded-2xl border border-white/10 bg-[#14141c]/85 p-6 text-center backdrop-blur-md">
@@ -921,16 +852,6 @@ export function ChatWorkspace({
                                   className="aspect-video w-full object-cover transition duration-300 group-hover/img:scale-105"
                                 />
                               </button>
-                              {onUseSceneAsWallpaper && (
-                                <button
-                                  type="button"
-                                  onClick={() => onUseSceneAsWallpaper(img)}
-                                  className="flex w-full items-center justify-center gap-1.5 border-t border-white/10 bg-[#14141c] py-1.5 text-xs font-medium text-[#d4af63] hover:bg-[#1f1f2b] hover:text-white"
-                                >
-                                  <ImageIcon className="h-3.5 w-3.5" />
-                                  Set as Chat Wallpaper
-                                </button>
-                              )}
                             </div>
                           ))}
                         </div>
