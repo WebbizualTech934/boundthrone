@@ -356,26 +356,31 @@ export function CharacterStudioModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#c5a059]/25 bg-[#121017] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-          <div>
-            <h2 className="font-display text-lg font-bold text-white">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/85 p-0 backdrop-blur-sm sm:items-center sm:p-6">
+      <div className="flex h-[100dvh] w-full max-w-3xl flex-col overflow-hidden rounded-none border-0 border-[#c5a059]/25 bg-[#121017] shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:rounded-2xl sm:border">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#121017] px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="min-w-0">
+            <h2 className="truncate font-display text-base font-bold text-white sm:text-lg">
               {isEditing ? `Edit ${character!.name}` : "Create New Character"}
             </h2>
-            <p className="text-sm text-[#a5a1b0]">
-              Realistic 2026 character builder — personality, tone controls &amp; photorealistic anchor
+            <p className="truncate text-xs text-[#a5a1b0] sm:text-sm">
+              Realistic 2026 character builder — AI auto-fill, tone &amp; wallpaper
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#9a91a4] transition hover:bg-white/10 hover:text-white"
+            className="shrink-0 rounded-lg p-2 text-[#b7afbf] transition hover:bg-white/10 hover:text-white"
+            aria-label="Close modal"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-6 overflow-y-auto p-5">
+        <form
+          onSubmit={handleSubmit}
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 sm:space-y-6 sm:p-5"
+        >
           {error && (
             <div className="rounded-xl border border-[#c4283d]/40 bg-[#9e1b2a]/20 px-4 py-2.5 text-xs text-[#f2b5bd]">
               {error}
@@ -383,22 +388,22 @@ export function CharacterStudioModal({
           )}
 
           {/* AI Brutal Theme Auto-Fill + Roleplay Language */}
-          <div className="space-y-3 rounded-2xl border border-[#b82235]/35 bg-gradient-to-br from-[#1d1118] via-[#15121c] to-[#121017] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
+          <div className="space-y-3 rounded-2xl border border-[#b82235]/35 bg-gradient-to-br from-[#1d1118] via-[#15121c] to-[#121017] p-3.5 sm:p-4">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
                 <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#f0d8a8]">
-                  <Sparkles className="h-3.5 w-3.5 text-[#d62d44]" />
-                  AI Theme Auto-Fill (Brutal / No Holdback)
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#d62d44]" />
+                  <span>AI Theme Auto-Fill (Brutal / No Holdback)</span>
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#b7afbf]">
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[#b7afbf]">
                   Type your idea below—Gemini enhances it ruthlessly and fills every field so you can review &amp; edit.
                 </p>
               </div>
-              <div className="inline-flex rounded-xl border border-white/15 bg-[#0e0c13] p-0.5 text-xs">
+              <div className="grid w-full shrink-0 grid-cols-2 rounded-xl border border-white/15 bg-[#0e0c13] p-0.5 text-xs sm:inline-flex sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setLanguage("english")}
-                  className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
                     language === "english"
                       ? "bg-[#b82235] text-white"
                       : "text-[#a5a1b0] hover:text-white"
@@ -409,7 +414,7 @@ export function CharacterStudioModal({
                 <button
                   type="button"
                   onClick={() => setLanguage("tanglish")}
-                  className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
                     language === "tanglish"
                       ? "bg-[#b82235] text-white"
                       : "text-[#a5a1b0] hover:text-white"
@@ -430,13 +435,13 @@ export function CharacterStudioModal({
                     ? "e.g., Ruthless college senior girl in Chennai who humiliates rivals mentally & physically in sharp Tanglish..."
                     : "e.g., Merciless underground MMA rival who mocks every mistake and never holds back..."
                 }
-                className="flex-1 rounded-xl border border-white/15 bg-[#0e0c13] px-3 py-2 text-xs text-white placeholder-[#756d80] outline-none focus:border-[#d4af63]/60"
+                className="w-full flex-1 rounded-xl border border-white/15 bg-[#0e0c13] px-3 py-2 text-base text-white placeholder-[#756d80] outline-none focus:border-[#d4af63]/60 sm:text-xs"
               />
               <button
                 type="button"
                 onClick={handleAutoFillProfile}
                 disabled={autoFilling || !themePrompt.trim()}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#b82235] to-[#d62d44] px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#b82235]/25 transition hover:brightness-110 disabled:opacity-45 sm:self-stretch"
+                className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#b82235] to-[#d62d44] px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#b82235]/25 transition hover:brightness-110 disabled:opacity-45 sm:w-auto sm:self-stretch"
               >
                 <Sparkles className={`h-3.5 w-3.5 ${autoFilling ? "animate-spin" : ""}`} />
                 {autoFilling ? "Enhancing..." : "Enhance & Auto-Fill"}
@@ -534,18 +539,18 @@ export function CharacterStudioModal({
               </div>
               <div>
                 <label className="text-xs text-[#9a91a4]">AI Profile Picture Prompt</label>
-                <div className="mt-1 flex gap-1.5">
+                <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:gap-1.5">
                   <input
                     value={portraitPrompt}
                     onChange={(e) => setPortraitPrompt(e.target.value)}
                     placeholder="e.g. 23yo South Indian woman in gym, confident smirk"
-                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-sm text-[#ece7df] outline-none focus:border-[#c5a059]/45"
+                    className="min-w-0 w-full flex-1 rounded-xl border border-white/10 bg-[#18141f] px-3 py-2 text-base text-[#ece7df] outline-none focus:border-[#c5a059]/45 sm:text-sm"
                   />
                   <button
                     type="button"
                     disabled={generatingAvatar}
                     onClick={() => handleGenerateProfilePicture()}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/15 px-3 py-2 text-xs font-medium text-[#f0d8a8] hover:bg-[#d4af63]/25 disabled:opacity-50"
+                    className="inline-flex w-full shrink-0 items-center justify-center gap-1 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/15 px-3 py-2 text-xs font-medium text-[#f0d8a8] hover:bg-[#d4af63]/25 disabled:opacity-50 sm:w-auto"
                     title="Generate 1:1 photorealistic profile picture"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
@@ -599,18 +604,18 @@ export function CharacterStudioModal({
               </div>
             </div>
 
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <input
                 value={wallpaperPrompt}
                 onChange={(e) => setWallpaperPrompt(e.target.value)}
                 placeholder="Describe a wallpaper scene with this character..."
-                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0e0e15] px-3 py-2 text-sm text-white placeholder-[#787385] outline-none focus:border-[#d4af63]/50"
+                className="min-w-0 w-full flex-1 rounded-xl border border-white/10 bg-[#0e0e15] px-3 py-2 text-base text-white placeholder-[#787385] outline-none focus:border-[#d4af63]/50 sm:text-sm"
               />
               <button
                 type="button"
                 disabled={generatingWp}
                 onClick={() => void handleGenerateWallpaper()}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/15 px-3.5 py-2 text-xs font-medium text-[#f0d8a8] hover:bg-[#d4af63]/25 disabled:opacity-50"
+                className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d4af63]/40 bg-[#d4af63]/15 px-3.5 py-2.5 text-xs font-medium text-[#f0d8a8] hover:bg-[#d4af63]/25 disabled:opacity-50 sm:w-auto sm:py-2"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {generatingWp ? "Generating..." : "Generate AI"}
@@ -923,18 +928,19 @@ export function CharacterStudioModal({
           </section>
         </form>
 
-        <div className="flex items-center justify-end gap-2 border-t border-white/10 bg-[#100e15] px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-white/10 bg-[#100e15] px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-white/10 px-4 py-2 text-xs font-medium text-[#b7afbf] hover:bg-white/5"
+            className="flex-1 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-medium text-[#b7afbf] hover:bg-white/5 sm:flex-none sm:py-2"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={handleSubmit}
             disabled={saving}
-            className="rounded-xl bg-[#9e1b2a] px-5 py-2 text-xs font-medium text-[#ece7df] shadow-lg shadow-[#9e1b2a]/25 transition hover:bg-[#b82234] disabled:opacity-50"
+            className="flex-1 rounded-xl bg-[#9e1b2a] px-5 py-2.5 text-xs font-semibold text-[#ece7df] shadow-lg shadow-[#9e1b2a]/25 transition hover:bg-[#b82234] disabled:opacity-50 sm:flex-none sm:py-2"
           >
             {saving ? "Saving..." : isEditing ? "Save Changes" : "Create Character"}
           </button>

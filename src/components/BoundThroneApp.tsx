@@ -1010,7 +1010,7 @@ export function BoundThroneApp() {
       )}
 
       {/* Mobile Bottom Nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-white/10 bg-[#0e0e16]/95 px-2 py-2 backdrop-blur-lg md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-white/10 bg-[#0e0e16]/95 px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-lg md:hidden">
         <button
           onClick={() => setView("library")}
           className={`flex flex-col items-center gap-0.5 text-[11px] ${
@@ -1036,6 +1036,19 @@ export function BoundThroneApp() {
         >
           <MessageSquare className="h-5 w-5" />
           <span>Chats</span>
+        </button>
+        <button
+          onClick={() => {
+            setEditingCharacter(null);
+            setStudioOpen(true);
+          }}
+          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-white"
+          aria-label="Create new character"
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#b82235] shadow-md shadow-[#b82235]/40">
+            <Plus className="h-4 w-4 text-white" />
+          </span>
+          <span className="text-[10px] text-[#f0d8a8]">New</span>
         </button>
         <button
           onClick={() => setView("personas")}

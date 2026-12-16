@@ -108,8 +108,15 @@ export function CharacterLibrary({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={onCreateCharacter}
+              className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[#b82235] px-5 py-3 text-sm font-semibold text-white shadow-xl shadow-[#b82235]/30 transition hover:bg-[#cf283d] sm:w-auto"
+            >
+              <Plus className="h-4 w-4" />
+              New Character
+            </button>
+            <button
               onClick={onLoadPresets}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d4af63]/40 bg-black/50 px-4 py-3 text-sm font-medium text-[#f0d8a8] backdrop-blur-sm transition hover:bg-[#d4af63]/20"
+              className="inline-flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d4af63]/40 bg-black/50 px-3.5 py-2.5 text-xs font-medium text-[#f0d8a8] backdrop-blur-sm transition hover:bg-[#d4af63]/20 sm:flex-none sm:px-4 sm:py-3 sm:text-sm"
               title="Insert preset characters (Kowsalya, Sangeetha, Sita, Sushmitha)"
             >
               <Sparkles className="h-4 w-4" />
@@ -118,20 +125,13 @@ export function CharacterLibrary({
             {characters.some((c) => c.id.startsWith("preset-")) && (
               <button
                 onClick={onDeleteAllPresets}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d62d44]/40 bg-black/50 px-3.5 py-3 text-sm font-medium text-[#f2b5bd] backdrop-blur-sm transition hover:bg-[#b82235]/25"
+                className="inline-flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d62d44]/40 bg-black/50 px-3.5 py-2.5 text-xs font-medium text-[#f2b5bd] backdrop-blur-sm transition hover:bg-[#b82235]/25 sm:flex-none sm:py-3 sm:text-sm"
                 title="Delete all preset characters"
               >
                 <Trash2 className="h-4 w-4" />
                 Delete Presets
               </button>
             )}
-            <button
-              onClick={onCreateCharacter}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#b82235] px-5 py-3 text-sm font-semibold text-white shadow-xl shadow-[#b82235]/30 transition hover:bg-[#cf283d]"
-            >
-              <Plus className="h-4 w-4" />
-              New Character
-            </button>
           </div>
         </div>
       </div>
