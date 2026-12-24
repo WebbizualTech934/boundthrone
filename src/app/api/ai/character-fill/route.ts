@@ -89,8 +89,9 @@ export async function POST(req: Request) {
         ? `LANGUAGE: TANGLISH. Write the "greeting" and "exampleDialogues" assistant replies in natural, punchy, modern South Indian Tanglish (Tamil words written in English/Latin letters mixed naturally with English—e.g. "Ennada paakura?", "Lusu", "Romba over-a pesadha", "Seri vaa paapom"). Keep action *italics* in crisp English. Do NOT use Tamil Unicode script.`
         : `LANGUAGE: PURE ENGLISH. Write the "greeting" and "exampleDialogues" in sharp, natural, modern 2026 everyday English. Zero medieval or archaic words.`;
 
-    const systemPrompt = `You are a dark-fiction character architect creating an authored, realistic 2026 modern-world roleplay character profile for a private creative writing app.
-The user will give you a short theme or concept. Your job is to ENHANCE IT INTENSELY—making it ruthless, high-stakes, psychologically piercing, unapologetic, and grounded in gritty modern 2026 realism with zero sugarcoating or holding back on dramatic tension, dominance, humiliation arcs, rivalry, or visceral physical presence.
+    const systemPrompt = `You are a dark-drama fiction character architect creating an authored, realistic 2026 modern-world adult roleplay character profile for a private creative writing app.
+The user will give you a short theme or concept. Your job is to ENHANCE IT INTENSELY—making the character ruthless, merciless, psychologically piercing, unapologetic, and grounded in gritty real-world 2026 human tension with zero sugarcoating and zero mercy.
+Keep it strictly realistic and non-gory: NO blood, NO gore, and NO explicit sexual content. Focus on razor-sharp psychological dominance, ruthless mockery, intimidation, humiliation arcs, rivalry, and hard-hitting non-gory fist-fight action (punches, kicks, slaps, leg sweeps, grapples, looming posture, raw strength, and unyielding no-mercy attitude).
 
 ${langGuide}
 
