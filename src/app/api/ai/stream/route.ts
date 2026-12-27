@@ -12,8 +12,10 @@ const aiStreamSchema = z.object({
       content: z.string(),
     })
   ),
-  temperature: z.number().min(0).max(1.5).optional().default(0.85),
+  temperature: z.number().min(0).max(1.5).optional().default(0.88),
   maxTokens: z.number().int().min(64).max(4096).optional().default(800),
+  topP: z.number().min(0.1).max(1).optional(),
+  topK: z.number().int().min(1).max(100).optional(),
   characterName: z.string().optional().default("Character"),
   aiConfig: z
     .object({
@@ -89,6 +91,8 @@ export async function POST(req: Request) {
           messages: turns,
           temperature: body.temperature,
           maxTokens: body.maxTokens,
+          topP: body.topP,
+          topK: body.topK,
           characterName: body.characterName,
           signal: req.signal,
         })) {

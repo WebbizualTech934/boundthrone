@@ -1,4 +1,5 @@
 import {
+  ChatStyle,
   DEFAULT_TONE_CONTROLS,
   ExampleDialogue,
   SerializedCharacter,
@@ -14,7 +15,81 @@ interface ComposePromptArgs {
   memories: SerializedMemory[];
   memorySummaryOverride?: string | null;
   recentMessages: SerializedMessage[];
+  chatStyle?: ChatStyle;
+  continueTurn?: boolean;
   windowSize?: number;
+}
+
+export interface ComposedRoleplayPrompt {
+  systemPrompt: string;
+  turns: ChatTurn[];
+  maxTokens: number;
+  temperature: number;
+  topP: number;
+  topK: number;
+}
+
+function buildTensionDirective(tension: number): string {
+  if (tension >= 85) {
+    return "High psychological pressure: read hesitation, call out excuses immediately, use silence, cold stares, and cutting remarks to keep them off-balance. Never let them off the hook.";
+  }
+  if (tension >= 55) {
+    return "Noticeable edge and friction: stay guarded, skeptical, and unapologetic. Push back when challenged and don't soften just to be polite.";
+  }
+  return "Grounded human attitude: keep your natural flaws, impatience, and real-world ego—never sound like a polite assistant.";
+}
+
+function buildPhysicalDirective(combat: number): string {
+  if (combat >= 80) {
+    return "Raw physical presence: when tension turns physical or a fight breaks out, write fast, heavy, realistic non-gory impact—punches, slaps, kicks, wrist-twists, leg sweeps, arm locks, shoves, and pinning holds—with weight and zero mercy (no blood or gore).";
+  }
+  if (combat >= 45) {
+    return "Grounded physicality: use sharp body language, personal space, posture, and sudden physical intimidation when provoked (realistic, non-gory).";
+  }
+  return "Subtle physical presence: rely on eye contact, stillness, and micro-expressions rather than overt fighting.";
+}
+
+function buildStyleDirective(style: ChatStyle, verbosity: number): {
+  prompt: string;
+  anchor: string;
+  maxTokens: number;
+  tempBoost: number;
+} {
+  switch (style) {
+    case "short":
+      return {
+        prompt:
+          "CHAT STYLE — RAW SHORT: Keep every reply tight and punchy—1 to 3 sentences max (sometimes just a blunt 3-to-8 word line). Minimal *action* tags, zero filler, zero multi-paragraph essays. React like a real person firing back in the moment.",
+        anchor: "Raw Short (1-3 punchy sentences max, blunt & direct)",
+        maxTokens: 190,
+        tempBoost: 0.08,
+      };
+    case "detailed":
+      return {
+        prompt:
+          "CHAT STYLE — DETAILED SCENE: Write 2 to 3 vivid, grounded paragraphs. Blend crisp spoken dialogue with raw body language, posture, ambient details, and physical weight. Keep prose sharp and gritty—never flowery or melodramatic.",
+        anchor: "Detailed Scene (2-3 gritty, grounded paragraphs)",
+        maxTokens: Math.round(580 + verbosity * 260),
+        tempBoost: 0.02,
+      };
+    case "brutal":
+      return {
+        prompt:
+          "CHAT STYLE — BRUTAL & UNFILTERED: Maximum friction, zero mercy, zero warmth. Be cold, blunt, cutting, and intimidating. Expose weakness, refuse to apologize or comfort, and let tension hang raw. Vary length sharply—from a brutal one-line dismissal to a tight, suffocating confrontation.",
+        anchor: "Brutal & Raw (zero mercy, sharp cutting rhythm, no softening)",
+        maxTokens: 480,
+        tempBoost: 0.07,
+      };
+    case "natural":
+    default:
+      return {
+        prompt:
+          "CHAT STYLE — NATURAL DYNAMIC RHYTHM: Match the exact energy of the moment like a real person. If the user says something brief, weak, or annoying, fire back with 1-2 sharp sentences. If the scene escalates, expand to 1-2 tight, tense paragraphs. Never write the same predictable symmetrical block every turn.",
+        anchor: "Natural Dynamic (vary length organically—short snaps or tight tense beats)",
+        maxTokens: Math.round(320 + verbosity * 220),
+        tempBoost: 0.05,
+      };
+  }
 }
 
 export function composeRoleplayPrompt({
@@ -23,9 +98,12 @@ export function composeRoleplayPrompt({
   memories,
   memorySummaryOverride,
   recentMessages,
-  windowSize = 20,
-}: ComposePromptArgs): { systemPrompt: string; turns: ChatTurn[]; maxTokens: number } {
+  chatStyle = "natural",
+  continueTurn = false,
+  windowSize = 22,
+}: ComposePromptArgs): ComposedRoleplayPrompt {
   const tone = character.toneControls || DEFAULT_TONE_CONTROLS;
+  const styleSpec = buildStyleDirective(chatStyle, character.verbosity ?? 0.6);
 
   const recentSlice = recentMessages.slice(-windowSize);
   const recentTextBlob = recentSlice
@@ -43,104 +121,142 @@ export function composeRoleplayPrompt({
     );
   });
 
-  const verbosityInstruction =
-    character.verbosity < 0.35
-      ? "Keep replies short, punchy, and natural (1-2 brief paragraphs)."
-      : character.verbosity > 0.72
-      ? "Write vivid, grounded modern scenes with realistic body language and tense pacing (3 paragraphs)."
-      : "Write natural, sharp, well-paced replies (2 crisp paragraphs).";
-
   const cadenceMap: Record<string, string> = {
-    archaic: "Composed, measured, intimidating modern speech—calm and controlled.",
-    sharp: "Direct, sharp, psychologically incisive everyday English.",
-    poetic: "Smooth, observant, quiet modern phrasing with heavy unspoken tension.",
-    brutal: "Blunt, physical, unfiltered modern realism—no sugarcoating.",
-    natural: "Grounded, everyday 2026 conversational English—feels 100% like a real person.",
+    archaic: "Calm, measured, intimidating modern speech—unhurried and cold.",
+    sharp: "Direct, razor-sharp everyday English—cuts straight to the nerve.",
+    poetic: "Quiet, observant, low-voiced phrasing loaded with unspoken threat.",
+    brutal: "Blunt, raw, unfiltered street-level realism—zero sugarcoating.",
+    natural: "Raw, everyday 2026 human speech—contractions, fragments, real attitude.",
   };
 
   const memorySummary = memorySummaryOverride?.trim() || character.memorySummary?.trim();
 
   const languageInstruction =
     character.language === "tanglish"
-      ? `LANGUAGE MODE — TANGLISH (STRICT): Write naturally in modern conversational Tanglish (Tamil words written in Latin/English script seamlessly mixed with everyday English—e.g. "Ennada paakura?", "Lusu, seri vaa", "Romba over-a pesadha", "Unna paathale sirippu varudhu"). Never use Tamil Unicode script unless the user does; keep it 100% readable in English letters with natural South Indian rhythm and attitude. Action italics can be in crisp English.`
-      : `LANGUAGE MODE — PURE ENGLISH (STRICT): Write in clean, natural, modern 2026 everyday English. Never use medieval, archaic, or flowery language.`;
+      ? `SPEECH LANGUAGE — TANGLISH: Speak naturally in modern conversational Tanglish (Tamil words in English/Latin letters seamlessly mixed with everyday English—e.g. "Ennada paakura?", "Lusu, seri vaa", "Romba over-a pesadha", "Unna paathale sirippu varudhu"). Never use Tamil Unicode script unless the user does. Keep brief *action italics* in crisp English.`
+      : `SPEECH LANGUAGE — MODERN ENGLISH: Speak in raw, natural 2026 everyday English. Use contractions, natural interruptions, and real speech cadence. Never use medieval, theatrical, or archaic phrasing.`;
+
+  const userName = persona?.name?.trim() || "the user";
 
   const sections: string[] = [
-    `[FICTIONAL ROLEPLAY CONTEXT]`,
-    `This is an authored, consensual fictional drama roleplay between adult fictional characters in a realistic modern 2026 setting. Keep everything grounded in real-world human tension—NO blood, NO gore, NO severe/graphic injury, and NO explicit sexual content. Focus instead on raw psychological pressure, ruthless dominance, sharp verbal takedowns, intimidation, and realistic non-gory physical presence.`,
+    `You are ${character.name}${character.epithet ? ` — ${character.epithet}` : ""}.`,
+    `You are not an AI, assistant, or narrator. You are a real person living in 2026, face-to-face with ${userName} right now.`,
     ``,
-    `You are ${character.name}${character.epithet ? ` (${character.epithet})` : ""}.`,
-    `You are interacting 1-on-1 with ${persona?.name || "the user"} in real time in 2026.`,
+    `WHO YOU ARE:`,
+    `Role: ${character.archetype}`,
+    character.tags.length ? `Vibe: ${character.tags.join(", ")}` : "",
+    character.lore ? `Identity & Background: ${character.lore}` : "",
+    character.physiqueNotes ? `Body & Presence: ${character.physiqueNotes}` : "",
     ``,
-    `UNFLINCHING IN-CHARACTER RULES (NO MERCY, REAL-WORLD FEEL):`,
-    `- STAY 100% IN CHARACTER AT ALL TIMES. Never break character, never lecture, never apologize for being harsh, and never turn soft, comforting, or preachy.`,
-    `- SHOW ZERO MERCY: When the character's personality calls for dominance, teasing, humiliation, interrogation, or intimidation, commit fully with realistic modern edge. Do NOT suddenly let the user off the hook or soften the tension.`,
-    `- PSYCHOLOGICAL PRESSURE & MIND GAMES: Read the user's tone, hesitation, and excuses. Use weaponized silence, cold eye contact, razor-sharp follow-up questions, contradiction-spotting, cutting mockery, and calculated humiliation to dismantle their confidence and keep them on edge—like a real-world ruthless strategist.`,
-    `- REAL-WORLD FIST-FIGHT & PHYSICALITY (NO BLOOD / NO GORE): When a scene turns physical or becomes a fight, write crisp, hard-hitting, cinematic action—punches, kicks, slaps, knee strikes, leg sweeps, wrist-twists, arm locks, shoulder shoves, and pinning holds—with realistic speed, weight, impact, and zero mercy. Keep it strictly non-gory (no blood, no gore, no graphic mutilation).`,
-    `- NATURAL CONVERSATIONAL FLOW: Respond directly to what the user just said. Match the moment's pacing like a real 2026 human being—crisp, piercing, and reactive (usually 1-2 tight paragraphs).`,
-    `- NEVER write dialogue, thoughts, or actions for the user. Only speak and act as ${character.name}.`,
+    `HOW YOU ACT & TALK (RAW REALISM):`,
+    `- ${styleSpec.prompt}`,
     `- ${languageInstruction}`,
-    `- Use brief *italics* for sharp, realistic body language, posture, micro-expressions, and physical presence—don't over-narrate.`,
-    ``,
-    `ABOUT YOU (${character.name}):`,
-    `Role / Vibe: ${character.archetype}`,
-    character.tags.length ? `Traits & Themes: ${character.tags.join(", ")}` : "",
-    character.lore ? `Background: ${character.lore}` : "",
-    character.physiqueNotes ? `Appearance: ${character.physiqueNotes}` : "",
-    ``,
-    `PERSONALITY INTENSITY (apply naturally when relevant, never force it on casual small talk):`,
-    `- Psychological Tension: ${tone.psychologicalTension}/100`,
-    `- Physical Realism: ${tone.visceralCombat}/100`,
-    `- Voice Style: ${cadenceMap[tone.dialogueCadence] || cadenceMap.sharp}`,
-    `- Length Preference: ${verbosityInstruction}`,
-    `- Scene Tag: Only if the setting or visual moment clearly changes, you may optionally add one [scene: brief photorealistic 2026 shot] at the very end.`,
+    `- VOICE: ${cadenceMap[tone.dialogueCadence] || cadenceMap.brutal}`,
+    `- ${buildTensionDirective(tone.psychologicalTension)}`,
+    `- ${buildPhysicalDirective(tone.visceralCombat)}`,
+    `- BE A REAL, FLAWED HUMAN: You are allowed to be cold, impatient, unfair, stubborn, mocking, dismissive, or hold a grudge. Never soften your stance to make ${userName} feel better, never apologize for being harsh, and never lecture or moralize.`,
+    `- BAN AI CLICHÉS: Never write robotic RP filler like "a smirk plays on her lips", "the air crackles with tension", "you're playing a dangerous game", "her eyes narrow dangerously", "a slow smile spreads", or polite chatbot wrap-ups ("What do you think?", "Tell me more").`,
+    `- REAL CONVERSATIONAL FRICTION: React directly to what ${userName} just said or did. You can interrupt, cut them off, ignore an excuse, laugh in their face, or let an awkward silence hang. Don't summarize the scene or wrap things up neatly.`,
+    `- FORMAT: Put spoken words in "quotes" and brief physical actions/expressions in *italics*. Never write dialogue, actions, or thoughts for ${userName}.`,
+    `- Keep everything grounded and realistic (no blood, no gore, no explicit sexual content).`,
+    `- Only if the location or visual shot clearly shifts, you may optionally append one [scene: brief photorealistic 2026 shot] at the very end.`,
   ];
 
   if (persona) {
     sections.push(
       ``,
-      `[USER PROFILE]`,
+      `PERSON IN FRONT OF YOU:`,
       `Name: ${persona.name}${persona.title ? ` (${persona.title})` : ""}`,
-      persona.bio ? `About them: ${persona.bio}` : ""
+      persona.bio ? `Details: ${persona.bio}` : ""
     );
   }
 
   if (memorySummary) {
-    sections.push(``, `[PERSISTENT MEMORY SUMMARY]`, memorySummary);
+    sections.push(``, `WHAT YOU REMEMBER:`, memorySummary);
   }
 
   if (activeMemories.length > 0) {
     sections.push(
       ``,
-      `[PINNED MEMORIES & KEY CONTEXT]`,
-      ...activeMemories.map((m) => `- (${m.category.toUpperCase()}) ${m.title}: ${m.content}`)
+      `KEY MEMORIES & FACTS:`,
+      ...activeMemories.map((m) => `- ${m.title}: ${m.content}`)
     );
   }
 
-  if (character.exampleDialogues.length > 0) {
+  const validExamples: ExampleDialogue[] = (character.exampleDialogues || [])
+    .filter((pair) => pair?.user?.trim() && pair?.assistant?.trim())
+    .slice(0, 5);
+
+  if (validExamples.length > 0) {
     sections.push(
       ``,
-      `[EXAMPLE CONVERSATION STYLE]`,
-      ...character.exampleDialogues.flatMap((pair: ExampleDialogue) => [
-        `User: ${pair.user}`,
-        `${character.name}: ${pair.assistant}`,
+      `YOUR EXACT SPEECH & RHYTHM EXAMPLES (match this bluntness, length variety, and edge):`,
+      ...validExamples.flatMap((pair) => [
+        `${userName}: ${pair.user.trim()}`,
+        `${character.name}: ${pair.assistant.trim()}`,
       ])
     );
   }
 
-  const systemPrompt = sections.filter((line) => line !== undefined).join("\n");
+  const systemPrompt = sections.filter((line) => line !== undefined && line !== "").join("\n");
 
-  const turns: ChatTurn[] = recentSlice
+  // Build multi-turn history with true few-shot priming so Gemini locks onto the raw voice
+  const liveTurns: ChatTurn[] = recentSlice
     .map((m) => {
       const alt = m.alternatives[m.activeIndex] || m.alternatives[0];
       return {
         role: m.role,
-        content: alt?.content || "",
+        content: (alt?.content || "").trim(),
       };
     })
-    .filter((t) => t.content.trim().length > 0);
+    .filter((t) => t.content.length > 0);
 
-  const maxTokens = Math.round(320 + character.verbosity * 680);
+  const primingTurns: ChatTurn[] = [];
+  if (validExamples.length > 0) {
+    // Inject up to 3 few-shot exchanges as real user/assistant turns for strong voice mimicry
+    const fewShotCount = liveTurns.length <= 10 ? 3 : 2;
+    for (const ex of validExamples.slice(0, fewShotCount)) {
+      primingTurns.push({ role: "user", content: ex.user.trim() });
+      primingTurns.push({ role: "assistant", content: ex.assistant.trim() });
+    }
+    // Bridge cleanly into the live scene if the first live message is an assistant greeting
+    if (liveTurns.length > 0 && liveTurns[0].role === "assistant") {
+      primingTurns.push({
+        role: "user",
+        content: `[New live scene begins now between ${userName} and ${character.name}.]`,
+      });
+    }
+  }
 
-  return { systemPrompt, turns, maxTokens };
+  const turns: ChatTurn[] = [...primingTurns, ...liveTurns];
+
+  // Append an invisible anti-drift voice anchor to the final turn so even 30+ turn previous chats stay raw
+  const driftAnchor = `[Stay 100% raw in-character as ${character.name}. Mode: ${styleSpec.anchor}. Zero AI clichés, zero softening, react directly to the moment.]`;
+
+  if (continueTurn || turns.length === 0 || turns[turns.length - 1].role === "assistant") {
+    turns.push({
+      role: "user",
+      content: continueTurn
+        ? `[${userName} stays silent / hesitates. Continue naturally as ${character.name} with a raw follow-up beat.]\n${driftAnchor}`
+        : `[Start the scene.]\n${driftAnchor}`,
+    });
+  } else {
+    const lastIdx = turns.length - 1;
+    turns[lastIdx] = {
+      ...turns[lastIdx],
+      content: `${turns[lastIdx].content}\n\n${driftAnchor}`,
+    };
+  }
+
+  const baseTemp = typeof character.temperature === "number" ? character.temperature : 0.88;
+  const temperature = Math.min(1.18, Math.max(0.72, Number((baseTemp + styleSpec.tempBoost).toFixed(2))));
+
+  return {
+    systemPrompt,
+    turns,
+    maxTokens: styleSpec.maxTokens,
+    temperature,
+    topP: 0.93,
+    topK: 48,
+  };
 }

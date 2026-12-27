@@ -31,6 +31,8 @@ import {
   saveWorkspace,
 } from "@/lib/client/store";
 import {
+  ChatStyle,
+  ExampleDialogue,
   RoleplayLanguage,
   SerializedCharacter,
   SerializedChat,
@@ -195,7 +197,7 @@ export function BoundThroneApp() {
           setActiveChatId(lastChatId);
           setView("chat");
         }
-      } catch {}
+      } catch { }
     };
     void init();
 
@@ -243,7 +245,7 @@ export function BoundThroneApp() {
     setMobileHistoryOpen(false);
     try {
       window.localStorage.setItem("bt_last_chat_id", chatId);
-    } catch {}
+    } catch { }
   }
 
   function handleContinueOrStartChat(characterId: string) {
@@ -275,36 +277,36 @@ export function BoundThroneApp() {
     const now = new Date().toISOString();
     const freshMessages = char?.greeting?.trim()
       ? [
-          {
-            id: generateId("msg"),
-            chatId: target.id,
-            role: "assistant" as const,
-            orderIndex: 0,
-            activeIndex: 0,
-            isPinned: false,
-            createdAt: now,
-            alternatives: [
-              {
-                id: generateId("alt"),
-                content: char.greeting.trim(),
-                createdAt: now,
-                model: "greeting",
-              },
-            ],
-            generatedImages: [],
-          },
-        ]
+        {
+          id: generateId("msg"),
+          chatId: target.id,
+          role: "assistant" as const,
+          orderIndex: 0,
+          activeIndex: 0,
+          isPinned: false,
+          createdAt: now,
+          alternatives: [
+            {
+              id: generateId("alt"),
+              content: char.greeting.trim(),
+              createdAt: now,
+              model: "greeting",
+            },
+          ],
+          generatedImages: [],
+        },
+      ]
       : [];
     updateWorkspace((prev) => ({
       ...prev,
       chats: prev.chats.map((c) =>
         c.id === chatId
           ? {
-              ...c,
-              messages: freshMessages,
-              updatedAt: now,
-              _count: { messages: freshMessages.length },
-            }
+            ...c,
+            messages: freshMessages,
+            updatedAt: now,
+            _count: { messages: freshMessages.length },
+          }
           : c
       ),
     }));
@@ -369,7 +371,7 @@ export function BoundThroneApp() {
       setView("library");
       try {
         window.localStorage.removeItem("bt_last_chat_id");
-      } catch {}
+      } catch { }
     }
   }
 
@@ -441,28 +443,29 @@ export function BoundThroneApp() {
 
   const activeChat: SerializedChat | null = rawActiveChat
     ? {
-        ...rawActiveChat,
-        character: activeCharacter || undefined,
-        persona:
-          workspace.personas.find((p) => p.id === rawActiveChat.personaId) || null,
-        wallpaperOverride:
-          workspace.wallpapers.find((w) => w.id === rawActiveChat.wallpaperOverrideId) ||
-          null,
-      }
+      ...rawActiveChat,
+      character: activeCharacter || undefined,
+      persona:
+        workspace.personas.find((p) => p.id === rawActiveChat.personaId) || null,
+      wallpaperOverride:
+        workspace.wallpapers.find((w) => w.id === rawActiveChat.wallpaperOverrideId) ||
+        null,
+    }
     : null;
 
   const activeMemories = activeChat
     ? workspace.memories.filter(
-        (m) =>
-          m.characterId === activeChat.characterId &&
-          (m.chatId === null || m.chatId === activeChat.id)
-      )
+      (m) =>
+        m.characterId === activeChat.characterId &&
+        (m.chatId === null || m.chatId === activeChat.id)
+    )
     : [];
 
   async function handleUpdateActiveChat(patch: {
     personaId?: string | null;
     memorySummaryOverride?: string | null;
     showWallpaper?: boolean;
+    chatStyle?: ChatStyle;
   }) {
     if (!activeChatId) return;
     updateWorkspace((prev) => ({
@@ -470,10 +473,10 @@ export function BoundThroneApp() {
       chats: prev.chats.map((c) =>
         c.id === activeChatId
           ? {
-              ...c,
-              ...patch,
-              updatedAt: new Date().toISOString(),
-            }
+            ...c,
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          }
           : c
       ),
     }));
@@ -486,6 +489,26 @@ export function BoundThroneApp() {
       characters: prev.characters.map((c) =>
         c.id === activeCharacter.id
           ? { ...c, toneControls, updatedAt: new Date().toISOString() }
+          : c
+      ),
+    }));
+  }
+
+  async function handleUpgradeCharacterVoice(patch: {
+    exampleDialogues: ExampleDialogue[];
+    toneControls: ToneControls;
+  }) {
+    if (!activeCharacter) return;
+    updateWorkspace((prev) => ({
+      ...prev,
+      characters: prev.characters.map((c) =>
+        c.id === activeCharacter.id
+          ? {
+            ...c,
+            exampleDialogues: patch.exampleDialogues,
+            toneControls: patch.toneControls,
+            updatedAt: new Date().toISOString(),
+          }
           : c
       ),
     }));
@@ -534,9 +557,8 @@ export function BoundThroneApp() {
     <div className="flex h-dvh w-screen overflow-hidden bg-[#0a0a0e] text-[#f2f0ed]">
       {/* Desktop Left Sidebar */}
       <aside
-        className={`hidden h-full shrink-0 flex-col border-r border-white/10 bg-[#0f0f16] transition-all duration-200 md:flex ${
-          sidebarCollapsed ? "w-[68px]" : "w-[272px]"
-        }`}
+        className={`hidden h-full shrink-0 flex-col border-r border-white/10 bg-[#0f0f16] transition-all duration-200 md:flex ${sidebarCollapsed ? "w-[68px]" : "w-[272px]"
+          }`}
       >
         <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-3.5">
           {!sidebarCollapsed && (
@@ -545,7 +567,7 @@ export function BoundThroneApp() {
                 setView("library");
                 try {
                   window.localStorage.removeItem("bt_last_chat_id");
-                } catch {}
+                } catch { }
               }}
               className="flex items-center gap-2 text-left"
             >
@@ -556,9 +578,8 @@ export function BoundThroneApp() {
                 <p className="font-display text-base font-bold text-white">Bound Throne</p>
                 <p className="flex items-center gap-1.5 text-xs text-[#a5a1b0]">
                   <span
-                    className={`inline-block h-2 w-2 rounded-full ${
-                      isLiveReady ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
-                    }`}
+                    className={`inline-block h-2 w-2 rounded-full ${isLiveReady ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                      }`}
                   />
                   {isLiveReady
                     ? cloudSynced
@@ -588,9 +609,8 @@ export function BoundThroneApp() {
               setEditingCharacter(null);
               setStudioOpen(true);
             }}
-            className={`flex w-full items-center justify-center gap-2 rounded-xl bg-[#b82235] py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-[#cf283d] ${
-              sidebarCollapsed ? "px-0" : "px-3"
-            }`}
+            className={`flex w-full items-center justify-center gap-2 rounded-xl bg-[#b82235] py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-[#cf283d] ${sidebarCollapsed ? "px-0" : "px-3"
+              }`}
             title="New Character"
           >
             <Plus className="h-4 w-4 shrink-0" />
@@ -609,13 +629,12 @@ export function BoundThroneApp() {
                   setView(item.id);
                   try {
                     window.localStorage.removeItem("bt_last_chat_id");
-                  } catch {}
+                  } catch { }
                 }}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                  active
-                    ? "bg-[#1f1f2b] text-white"
-                    : "text-[#a5a1b0] hover:bg-white/5 hover:text-white"
-                } ${sidebarCollapsed ? "justify-center px-0" : ""}`}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active
+                  ? "bg-[#1f1f2b] text-white"
+                  : "text-[#a5a1b0] hover:bg-white/5 hover:text-white"
+                  } ${sidebarCollapsed ? "justify-center px-0" : ""}`}
                 title={item.label}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -654,11 +673,10 @@ export function BoundThroneApp() {
                       onTouchStart={() => startChatLongPress(c)}
                       onTouchEnd={cancelChatLongPress}
                       onTouchMove={cancelChatLongPress}
-                      className={`group flex cursor-pointer select-none items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition ${
-                        isCurrent
-                          ? "border border-[#d4af63]/35 bg-[#1c1c28] text-white"
-                          : "border border-transparent text-[#c2becc] hover:bg-white/5 hover:text-white"
-                      }`}
+                      className={`group flex cursor-pointer select-none items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition ${isCurrent
+                        ? "border border-[#d4af63]/35 bg-[#1c1c28] text-white"
+                        : "border border-transparent text-[#c2becc] hover:bg-white/5 hover:text-white"
+                        }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <MessageSquare className="h-4 w-4 shrink-0 text-[#d4af63]" />
@@ -812,6 +830,7 @@ export function BoundThroneApp() {
                   onUpdateCharacterTone={handleUpdateCharacterTone}
                   onUpdateCharacterLanguage={handleUpdateCharacterLanguage}
                   onUpdateCharacterWallpaper={handleUpdateCharacterWallpaper}
+                  onUpgradeCharacterVoice={handleUpgradeCharacterVoice}
                   onMemoriesChange={(nextCharMemories) => {
                     updateWorkspace((prev) => {
                       const others = prev.memories.filter(
@@ -844,6 +863,7 @@ export function BoundThroneApp() {
                     onUpdateCharacterTone={handleUpdateCharacterTone}
                     onUpdateCharacterLanguage={handleUpdateCharacterLanguage}
                     onUpdateCharacterWallpaper={handleUpdateCharacterWallpaper}
+                    onUpgradeCharacterVoice={handleUpgradeCharacterVoice}
                     onMemoriesChange={(nextCharMemories) => {
                       updateWorkspace((prev) => {
                         const others = prev.memories.filter(
@@ -923,7 +943,7 @@ export function BoundThroneApp() {
               setProfileCharacterId(null);
               try {
                 window.localStorage.removeItem("bt_last_chat_id");
-              } catch {}
+              } catch { }
               setWorkspace(fresh);
               void saveWorkspace(fresh);
               void pushCloudWorkspace(fresh);
@@ -977,11 +997,10 @@ export function BoundThroneApp() {
                       onTouchStart={() => startChatLongPress(c)}
                       onTouchEnd={cancelChatLongPress}
                       onTouchMove={cancelChatLongPress}
-                      className={`flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs ${
-                        activeChatId === c.id
-                          ? "border border-[#d4af63]/35 bg-[#1c1c28] text-white"
-                          : "bg-white/5 text-[#d5d2de]"
-                      }`}
+                      className={`flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs ${activeChatId === c.id
+                        ? "border border-[#d4af63]/35 bg-[#1c1c28] text-white"
+                        : "bg-white/5 text-[#d5d2de]"
+                        }`}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <MessageSquare className="h-4 w-4 shrink-0 text-[#d4af63]" />
@@ -1013,9 +1032,8 @@ export function BoundThroneApp() {
       <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-white/10 bg-[#0e0e16]/95 px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-lg md:hidden">
         <button
           onClick={() => setView("library")}
-          className={`flex flex-col items-center gap-0.5 text-[11px] ${
-            view === "library" || view === "profile" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
-          }`}
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${view === "library" || view === "profile" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
+            }`}
         >
           <Compass className="h-5 w-5" />
           <span>Characters</span>
@@ -1030,9 +1048,8 @@ export function BoundThroneApp() {
               setMobileHistoryOpen(true);
             }
           }}
-          className={`flex flex-col items-center gap-0.5 text-[11px] ${
-            view === "chat" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
-          }`}
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${view === "chat" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
+            }`}
         >
           <MessageSquare className="h-5 w-5" />
           <span>Chats</span>
@@ -1052,18 +1069,16 @@ export function BoundThroneApp() {
         </button>
         <button
           onClick={() => setView("personas")}
-          className={`flex flex-col items-center gap-0.5 text-[11px] ${
-            view === "personas" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
-          }`}
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${view === "personas" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
+            }`}
         >
           <User className="h-5 w-5" />
           <span>Profile</span>
         </button>
         <button
           onClick={() => setView("settings")}
-          className={`flex flex-col items-center gap-0.5 text-[11px] ${
-            view === "settings" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
-          }`}
+          className={`flex flex-col items-center gap-0.5 text-[11px] ${view === "settings" ? "text-[#f0d8a8]" : "text-[#a5a1b0]"
+            }`}
         >
           <Settings className="h-5 w-5" />
           <span>Admin</span>

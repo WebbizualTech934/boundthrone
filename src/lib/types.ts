@@ -1,5 +1,33 @@
 export type RoleplayLanguage = "english" | "tanglish";
 
+export type ChatStyle = "short" | "natural" | "detailed" | "brutal";
+
+export const CHAT_STYLE_META: Record<
+  ChatStyle,
+  { label: string; shortLabel: string; description: string }
+> = {
+  short: {
+    label: "Raw Short",
+    shortLabel: "Short",
+    description: "1-3 punchy lines, blunt real-time replies, zero fluff.",
+  },
+  natural: {
+    label: "Natural (C.AI)",
+    shortLabel: "Natural",
+    description: "Dynamic rhythm—snappy 1-liners or tense beats as the moment demands.",
+  },
+  detailed: {
+    label: "Detailed Scene",
+    shortLabel: "Detailed",
+    description: "Gritty 2-3 paragraph scenes with physical weight and atmosphere.",
+  },
+  brutal: {
+    label: "Brutal / Raw",
+    shortLabel: "Brutal",
+    description: "Unflinching, cold, high-friction dominance with zero softening.",
+  },
+};
+
 export interface ToneControls {
   psychologicalTension: number; // 0-100
   visceralCombat: number; // 0-100
@@ -28,9 +56,9 @@ export interface MessageAlternative {
 }
 
 export const DEFAULT_TONE_CONTROLS: ToneControls = {
-  psychologicalTension: 75,
-  visceralCombat: 65,
-  dialogueCadence: "archaic",
+  psychologicalTension: 88,
+  visceralCombat: 82,
+  dialogueCadence: "brutal",
 };
 
 export const DEFAULT_WALLPAPER_SETTINGS: WallpaperSettings = {
@@ -170,6 +198,7 @@ export interface SerializedChat {
   wallpaperOverrideId: string | null;
   wallpaperSettings: WallpaperSettings;
   showWallpaper?: boolean;
+  chatStyle?: ChatStyle;
   memorySummaryOverride: string | null;
   parentChatId: string | null;
   branchedFromMessageId: string | null;

@@ -127,7 +127,7 @@ export async function POST(
   }
 
   const serializedChar = serializeCharacter(chat.character);
-  const { systemPrompt, turns, maxTokens } = composeRoleplayPrompt({
+  const { systemPrompt, turns, maxTokens, temperature, topP, topK } = composeRoleplayPrompt({
     character: serializedChar,
     persona: chat.persona ? serializePersona(chat.persona) : null,
     memories: memories.map(serializeMemory),
@@ -165,8 +165,10 @@ export async function POST(
         for await (const event of provider.streamChat({
           systemPrompt,
           messages: turns,
-          temperature: serializedChar.temperature,
+          temperature,
           maxTokens,
+          topP,
+          topK,
           characterName: serializedChar.name,
           archetype: serializedChar.archetype,
           signal: req.signal,

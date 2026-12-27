@@ -108,8 +108,10 @@ CRITICAL OUTPUT RULES:
   "physiqueNotes": "Detailed realistic physical description: height, build, athletic/muscular or intimidating presence, eyes, posture, micro-expressions, and body language.",
   "greeting": "A gripping, immersive first message in-character (2 short paragraphs max, using *italics* for brief physical actions and quotes for sharp dialogue in the requested language).",
   "exampleDialogues": [
-    { "user": "Short realistic user challenge or reply", "assistant": "Cutting, intense in-character response in the requested language" },
-    { "user": "Second short realistic user reply", "assistant": "Escalated ruthless/unflinching response in the requested language" }
+    { "user": "Short realistic user excuse or comment", "assistant": "Blunt, cold 1-line shutdown (under 15 words)" },
+    { "user": "User pushes back or challenges them", "assistant": "Cutting, sarcastic or intimidating response in the requested language" },
+    { "user": "User tries to back down or lie", "assistant": "High-tension psychological confrontation (1-2 tight paragraphs)" },
+    { "user": "Moment turns physical or tense", "assistant": "Raw, realistic non-gory physical dominance beat" }
   ],
   "memorySummary": "2 concise sentences summarizing their core identity, dynamic, and speech style.",
   "portraitPrompt": "Photorealistic 35mm cinema portrait description of the character (age, ethnicity/look, expression, clothing, lighting) for a 1:1 avatar.",
@@ -178,7 +180,7 @@ CRITICAL OUTPUT RULES:
         };
       })
       .filter((p) => p.user && p.assistant)
-      .slice(0, 3);
+      .slice(0, 5);
 
     const profile: CharacterFillPayload = {
       name: String(parsed.name || "").trim() || "New Character",

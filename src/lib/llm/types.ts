@@ -15,6 +15,8 @@ export interface LLMStreamParams {
   messages: ChatTurn[];
   temperature: number;
   maxTokens: number;
+  topP?: number;
+  topK?: number;
   characterName: string;
   archetype?: string;
   signal?: AbortSignal;

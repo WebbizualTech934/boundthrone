@@ -20,6 +20,9 @@ import {
   generateId,
 } from "@/lib/client/store";
 import {
+  CHAT_STYLE_META,
+  ChatStyle,
+  ExampleDialogue,
   RoleplayLanguage,
   SerializedCharacter,
   SerializedChat,
@@ -39,10 +42,15 @@ interface RightInspectorPanelProps {
     personaId?: string | null;
     memorySummaryOverride?: string | null;
     showWallpaper?: boolean;
+    chatStyle?: ChatStyle;
   }) => Promise<void>;
   onUpdateCharacterTone: (toneControls: ToneControls) => Promise<void>;
   onUpdateCharacterLanguage: (language: RoleplayLanguage) => Promise<void>;
   onUpdateCharacterWallpaper: (wallpaperUrl: string | null) => Promise<void>;
+  onUpgradeCharacterVoice?: (patch: {
+    exampleDialogues: ExampleDialogue[];
+    toneControls: ToneControls;
+  }) => Promise<void>;
   onMemoriesChange: (memories: SerializedMemory[]) => void;
 }
 
@@ -57,6 +65,7 @@ export function RightInspectorPanel({
   onUpdateCharacterTone,
   onUpdateCharacterLanguage,
   onUpdateCharacterWallpaper,
+  onUpgradeCharacterVoice,
   onMemoriesChange,
 }: RightInspectorPanelProps) {
   const [tab, setTab] = useState<"lore" | "memory" | "wallpaper">("lore");
@@ -73,9 +82,42 @@ export function RightInspectorPanel({
   const [uploadingWp, setUploadingWp] = useState(false);
   const [generatingWp, setGeneratingWp] = useState(false);
   const [wpNote, setWpNote] = useState<string | null>(null);
+  const [upgradingVoice, setUpgradingVoice] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
 
   const showWallpaper = chat.showWallpaper !== false;
   const activeLanguage: RoleplayLanguage = character.language || "english";
+  const activeChatStyle: ChatStyle = chat.chatStyle || "natural";
+
+  async function handleRawVoiceUpgrade() {
+    if (!onUpgradeCharacterVoice) return;
+    setUpgradingVoice(true);
+    setVoiceNote(null);
+    try {
+      const res = await fetch("/api/ai/raw-voice-upgrade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ character, aiConfig }),
+      });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data?.exampleDialogues)) {
+        setVoiceNote(data?.error || "Could not upgrade voice.");
+        return;
+      }
+      setTone(data.toneControls);
+      await onUpgradeCharacterVoice({
+        exampleDialogues: data.exampleDialogues,
+        toneControls: data.toneControls,
+      });
+      setVoiceNote(
+        `Upgraded with ${data.exampleDialogues.length} raw C.AI voice examples!`
+      );
+    } catch {
+      setVoiceNote("Network error upgrading voice.");
+    } finally {
+      setUpgradingVoice(false);
+    }
+  }
 
   async function handleUploadWallpaper(file: File) {
     setUploadingWp(true);
@@ -273,6 +315,63 @@ export function RightInspectorPanel({
                 ))}
               </select>
             </div>
+
+            {/* Chat Style Selector */}
+            <div className="space-y-2 rounded-xl border border-white/10 bg-[#16131d] p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9a91a4]">
+                Chat Style (C.AI Rhythm)
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(["short", "natural", "detailed", "brutal"] as ChatStyle[]).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => onUpdateChat({ chatStyle: st })}
+                    className={`rounded-lg border py-1.5 text-xs font-medium transition ${
+                      activeChatStyle === st
+                        ? st === "brutal"
+                          ? "border-[#d62d44] bg-[#b82235]/20 text-[#ffd5dc]"
+                          : "border-[#c5a059] bg-[#c5a059]/15 text-[#e6c989]"
+                        : "border-white/10 text-[#9a91a4] hover:text-white"
+                    }`}
+                  >
+                    {CHAT_STYLE_META[st].label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] leading-snug text-[#8d8699]">
+                {CHAT_STYLE_META[activeChatStyle].description}
+              </p>
+            </div>
+
+            {/* One-Click Raw Voice Upgrade for Previous / Existing Characters */}
+            {onUpgradeCharacterVoice && (
+              <div className="space-y-2 rounded-xl border border-[#b82235]/30 bg-[#19121a] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#f2b5bd]">
+                    Raw Voice Upgrade
+                  </p>
+                  <span className="text-[10px] text-[#9a91a4]">
+                    {character.exampleDialogues?.length || 0} examples
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug text-[#b7afbf]">
+                  Generate 4 raw, varied-length dialogue examples for this character so replies feel blunt and real without losing lore or chat history.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleRawVoiceUpgrade}
+                  disabled={upgradingVoice}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#9e1b2a] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#b82234] disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {upgradingVoice ? "Upgrading Voice..." : "Upgrade to Raw C.AI Voice"}
+                </button>
+                {voiceNote && (
+                  <p className="text-[11px] text-[#e6c989]">{voiceNote}</p>
+                )}
+              </div>
+            )}
 
             {/* Roleplay Language Selector */}
             <div className="space-y-2 rounded-xl border border-white/10 bg-[#16131d] p-3">

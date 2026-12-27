@@ -79,7 +79,44 @@ export function CharacterStudioModal({
 
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [generatingExamples, setGeneratingExamples] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function generateRawExampleDialogues(): Promise<ExampleDialogue[]> {
+    setGeneratingExamples(true);
+    try {
+      const res = await fetch("/api/ai/raw-voice-upgrade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          character: {
+            name: name.trim() || "Character",
+            epithet: epithet.trim(),
+            archetype: archetype.trim() || "Modern Character",
+            tags: tagsText
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean),
+            lore,
+            physiqueNotes,
+            language,
+          },
+          aiConfig,
+        }),
+      });
+      if (!res.ok) return [];
+      const data = await res.json();
+      if (Array.isArray(data?.exampleDialogues) && data.exampleDialogues.length > 0) {
+        setExampleDialogues(data.exampleDialogues);
+        return data.exampleDialogues;
+      }
+      return [];
+    } catch {
+      return [];
+    } finally {
+      setGeneratingExamples(false);
+    }
+  }
 
   function applyArchetypeTemplate(templateId: string) {
     if (templateId === "executive") {
@@ -308,6 +345,17 @@ export function CharacterStudioModal({
         if (genWp) finalWallpaperUrl = genWp;
       }
 
+      // Auto-generate 4 raw C.AI example dialogues if fewer than 2 are provided
+      let finalExamples = exampleDialogues.filter(
+        (d) => d.user.trim() && d.assistant.trim()
+      );
+      if (finalExamples.length < 2) {
+        const generatedExamples = await generateRawExampleDialogues();
+        if (generatedExamples.length > 0) {
+          finalExamples = generatedExamples;
+        }
+      }
+
       const savedCharacter: SerializedCharacter = {
         id: charId,
         name: name.trim(),
@@ -321,9 +369,7 @@ export function CharacterStudioModal({
           .map((t) => t.trim())
           .filter(Boolean),
         greeting,
-        exampleDialogues: exampleDialogues.filter(
-          (d) => d.user.trim() || d.assistant.trim()
-        ),
+        exampleDialogues: finalExamples,
         temperature,
         verbosity,
         toneControls,
@@ -865,19 +911,35 @@ export function CharacterStudioModal({
 
           {/* Example Dialogues */}
           <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-sm font-semibold text-[#ece7df]">
-                Example Dialogue Pairs
-              </h3>
-              <button
-                type="button"
-                onClick={() =>
-                  setExampleDialogues((prev) => [...prev, { user: "", assistant: "" }])
-                }
-                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#1a1622] px-2.5 py-1 text-xs text-[#d2cad9] hover:border-[#c5a059]/40"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add Pair
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-semibold text-[#ece7df]">
+                  Example Dialogue Pairs
+                </h3>
+                <p className="text-[11px] text-[#9a91a4]">
+                  Auto-generates 4 raw C.AI examples on save if left blank.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void generateRawExampleDialogues()}
+                  disabled={generatingExamples || !name.trim()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#c5a059]/40 bg-[#c5a059]/10 px-2.5 py-1 text-xs text-[#e6c989] hover:bg-[#c5a059]/20 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {generatingExamples ? "Generating..." : "Auto-Generate"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExampleDialogues((prev) => [...prev, { user: "", assistant: "" }])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#1a1622] px-2.5 py-1 text-xs text-[#d2cad9] hover:border-[#c5a059]/40"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Pair
+                </button>
+              </div>
             </div>
             {exampleDialogues.map((pair, idx) => (
               <div
@@ -942,7 +1004,13 @@ export function CharacterStudioModal({
             disabled={saving}
             className="flex-1 rounded-xl bg-[#9e1b2a] px-5 py-2.5 text-xs font-semibold text-[#ece7df] shadow-lg shadow-[#9e1b2a]/25 transition hover:bg-[#b82234] disabled:opacity-50 sm:flex-none sm:py-2"
           >
-            {saving ? "Saving..." : isEditing ? "Save Changes" : "Create Character"}
+            {saving
+              ? generatingExamples
+                ? "Generating raw voice..."
+                : "Saving..."
+              : isEditing
+              ? "Save Changes"
+              : "Create Character"}
           </button>
         </div>
       </div>

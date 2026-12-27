@@ -40,13 +40,13 @@ function renderInline(text: string): React.ReactNode[] {
       );
     } else if (token.startsWith("*") && token.endsWith("*")) {
       parts.push(
-        <em key={key++} className="italic text-[#b7adc2]">
+        <em key={key++} className="italic text-[#b3a8c4]/90">
           {token.slice(1, -1)}
         </em>
       );
     } else if (token.startsWith('"') && token.endsWith('"')) {
       parts.push(
-        <span key={key++} className="font-normal text-[#faf5ee]">
+        <span key={key++} className="font-medium text-[#fffaf2]">
           {token}
         </span>
       );

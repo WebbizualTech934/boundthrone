@@ -114,24 +114,6 @@ export function CharacterLibrary({
               <Plus className="h-4 w-4" />
               New Character
             </button>
-            <button
-              onClick={onLoadPresets}
-              className="inline-flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d4af63]/40 bg-black/50 px-3.5 py-2.5 text-xs font-medium text-[#f0d8a8] backdrop-blur-sm transition hover:bg-[#d4af63]/20 sm:flex-none sm:px-4 sm:py-3 sm:text-sm"
-              title="Insert preset characters (Kowsalya, Sangeetha, Sita, Sushmitha)"
-            >
-              <Sparkles className="h-4 w-4" />
-              Load Presets
-            </button>
-            {characters.some((c) => c.id.startsWith("preset-")) && (
-              <button
-                onClick={onDeleteAllPresets}
-                className="inline-flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#d62d44]/40 bg-black/50 px-3.5 py-2.5 text-xs font-medium text-[#f2b5bd] backdrop-blur-sm transition hover:bg-[#b82235]/25 sm:flex-none sm:py-3 sm:text-sm"
-                title="Delete all preset characters"
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete Presets
-              </button>
-            )}
           </div>
         </div>
       </div>

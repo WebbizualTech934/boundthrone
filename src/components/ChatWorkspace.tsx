@@ -33,6 +33,8 @@ import { loadDraft, saveDraft } from "@/lib/client/indexeddb";
 import { ClientAIConfig, generateId } from "@/lib/client/store";
 import { composeRoleplayPrompt } from "@/lib/prompt/composer";
 import {
+  CHAT_STYLE_META,
+  ChatStyle,
   MessageAlternative,
   SerializedCharacter,
   SerializedChat,
@@ -259,12 +261,15 @@ export function ChatWorkspace({
       commitMessages(workingMessages);
     }
 
-    const { systemPrompt, turns, maxTokens } = composeRoleplayPrompt({
+    const activeStyle: ChatStyle = chat.chatStyle || "natural";
+    const { systemPrompt, turns, maxTokens, temperature, topP, topK } = composeRoleplayPrompt({
       character,
       persona: chat.persona ?? null,
       memories,
       memorySummaryOverride: chat.memorySummaryOverride,
       recentMessages: contextMessages,
+      chatStyle: activeStyle,
+      continueTurn: Boolean(opts.continueTurn),
       windowSize: 22,
     });
 
@@ -278,8 +283,10 @@ export function ChatWorkspace({
         body: JSON.stringify({
           systemPrompt,
           messages: turns,
-          temperature: character.temperature,
+          temperature,
           maxTokens,
+          topP,
+          topK,
           characterName: character.name,
           aiConfig,
         }),
@@ -1100,12 +1107,50 @@ export function ChatWorkspace({
       {/* Glassmorphism Composer */}
       <form
         onSubmit={handleSend}
-        className={`relative z-20 border-t px-3 py-3 pb-20 backdrop-blur-xl sm:px-6 md:pb-3 ${
+        className={`relative z-20 border-t px-3 py-2.5 pb-20 backdrop-blur-xl sm:px-6 md:pb-3 ${
           showWallpaper
             ? "border-white/20 bg-black/40"
             : "border-white/10 bg-[#101018]/92"
         }`}
       >
+        {/* Character.AI-Style Quick Chat Style Switcher */}
+        <div className="mx-auto mb-2 flex max-w-3xl items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-1 overflow-x-auto">
+            <span className="mr-1 hidden text-[10px] font-semibold uppercase tracking-wider text-[#9a91a4] sm:inline">
+              Style
+            </span>
+            {(["short", "natural", "detailed", "brutal"] as ChatStyle[]).map((styleKey) => {
+              const active = (chat.chatStyle || "natural") === styleKey;
+              return (
+                <button
+                  key={styleKey}
+                  type="button"
+                  onClick={() =>
+                    onChatUpdated({
+                      ...chat,
+                      chatStyle: styleKey,
+                      updatedAt: new Date().toISOString(),
+                    })
+                  }
+                  title={CHAT_STYLE_META[styleKey].description}
+                  className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    active
+                      ? styleKey === "brutal"
+                        ? "border-[#d62d44]/70 bg-[#b82235]/30 text-[#ffd5dc]"
+                        : "border-[#d4af63]/65 bg-[#d4af63]/20 text-[#f5dfb0]"
+                      : "border-white/10 bg-white/5 text-[#a5a1b0] hover:border-white/20 hover:text-white"
+                  }`}
+                >
+                  {CHAT_STYLE_META[styleKey].shortLabel}
+                </button>
+              );
+            })}
+          </div>
+          <span className="hidden truncate text-[11px] text-[#8d8699] md:inline">
+            {CHAT_STYLE_META[chat.chatStyle || "natural"].description}
+          </span>
+        </div>
+
         <div
           className={`mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border p-2 shadow-xl backdrop-blur-xl focus-within:border-[#d4af63]/65 ${
             showWallpaper

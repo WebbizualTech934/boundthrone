@@ -15,12 +15,28 @@ export class GeminiProvider implements LLMProvider {
       this.model
     )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(this.apiKey)}`;
 
-    const contents = params.messages
-      .filter((m) => m.role !== "system")
-      .map((m) => ({
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.content }],
-      }));
+    // Merge adjacent same-role turns so Gemini always receives valid alternating user/model turns
+    const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [];
+    for (const m of params.messages) {
+      if (m.role === "system" || !m.content.trim()) continue;
+      const geminiRole: "user" | "model" = m.role === "assistant" ? "model" : "user";
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === geminiRole) {
+        prev.parts[0].text += `\n\n${m.content}`;
+      } else {
+        contents.push({
+          role: geminiRole,
+          parts: [{ text: m.content }],
+        });
+      }
+    }
+
+    const generationConfig: Record<string, number> = {
+      temperature: params.temperature,
+      maxOutputTokens: params.maxTokens,
+    };
+    if (typeof params.topP === "number") generationConfig.topP = params.topP;
+    if (typeof params.topK === "number") generationConfig.topK = params.topK;
 
     const body = {
       systemInstruction: {
@@ -34,10 +50,7 @@ export class GeminiProvider implements LLMProvider {
         { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
         { category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "BLOCK_NONE" },
       ],
-      generationConfig: {
-        temperature: params.temperature,
-        maxOutputTokens: params.maxTokens,
-      },
+      generationConfig,
     };
 
     let response: Response;
