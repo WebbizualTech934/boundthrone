@@ -39,6 +39,49 @@ export interface ExampleDialogue {
   assistant: string;
 }
 
+export interface AppearanceDetails {
+  biceps: string;
+  thighs: string;
+  calves: string;
+  skinTone: string;
+  dress: string;
+  location: string;
+  hairstyle: string;
+  wallpaperScenario: string;
+}
+
+export interface RatedModule {
+  text: string;
+  rating: number; // 1-10
+}
+
+export interface RoleplayModules {
+  fightingStyle: RatedModule;
+  verbalHumiliation: RatedModule;
+  signatureMoves: RatedModule;
+  humiliationMethods: RatedModule;
+  worshipMethods: RatedModule;
+}
+
+export const DEFAULT_APPEARANCE_DETAILS: AppearanceDetails = {
+  biceps: "",
+  thighs: "",
+  calves: "",
+  skinTone: "",
+  dress: "",
+  location: "",
+  hairstyle: "",
+  wallpaperScenario: "",
+};
+
+export const DEFAULT_ROLEPLAY_MODULES: RoleplayModules = {
+  fightingStyle: { text: "", rating: 9 },
+  verbalHumiliation: { text: "", rating: 9 },
+  signatureMoves: { text: "", rating: 9 },
+  humiliationMethods: { text: "", rating: 8 },
+  worshipMethods: { text: "", rating: 8 },
+};
+
 export interface WallpaperSettings {
   blur: number; // 0-24 px
   dim: number; // 0-90 %
@@ -117,6 +160,10 @@ export interface SerializedCharacter {
   defaultWallpaperId: string | null;
   wallpaperUrl?: string | null;
   language?: RoleplayLanguage;
+  appearanceDetails?: AppearanceDetails;
+  shortDescription?: string;
+  longDescription?: string;
+  roleplayModules?: RoleplayModules;
   forkedFromId: string | null;
   createdAt: string;
   updatedAt: string;

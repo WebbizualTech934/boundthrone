@@ -5,8 +5,8 @@ import { GeminiImageProvider, OpenAICompatibleImageProvider } from "@/lib/image/
 
 const aiImageSchema = z.object({
   characterName: z.string().optional().default("Character"),
-  scenePrompt: z.string().min(3).max(800),
-  aspect: z.enum(["square", "wide"]).optional().default("wide"),
+  scenePrompt: z.string().min(3).max(1600),
+  aspect: z.enum(["square", "portrait", "wide"]).optional().default("wide"),
   priorScenePrompt: z.string().nullable().optional(),
   visualAnchor: z
     .object({
@@ -137,6 +137,7 @@ export async function POST(req: Request) {
           characterName: body.characterName,
           scenePrompt: body.scenePrompt,
           sceneHash,
+          aspect: body.aspect,
           priorScenePrompt: body.priorScenePrompt ?? null,
           visualAnchor: anchor,
         });
@@ -161,6 +162,7 @@ export async function POST(req: Request) {
           characterName: body.characterName,
           scenePrompt: body.scenePrompt,
           sceneHash,
+          aspect: body.aspect,
           priorScenePrompt: body.priorScenePrompt ?? null,
           visualAnchor: anchor,
         });
@@ -190,11 +192,14 @@ export async function POST(req: Request) {
 
     const seed = Number.parseInt(sceneHash.slice(0, 7), 16) % 999999;
     const isSquare = body.aspect === "square";
-    const width = isSquare ? 768 : 1280;
-    const height = isSquare ? 768 : 720;
+    const isPortrait = body.aspect === "portrait";
+    const width = isSquare ? 768 : isPortrait ? 900 : 1280;
+    const height = isSquare ? 768 : isPortrait ? 1200 : 720;
     const finalPrompt = isSquare
-      ? `${refinedPrompt}, photorealistic 35mm close-up portrait photography, 50mm f/1.4, natural skin texture, crisp focus, no text`
-      : `${refinedPrompt}, photorealistic 35mm cinema still, ultra realistic, natural lighting, no text`;
+      ? `${refinedPrompt}, photorealistic 35mm close-up portrait photography, 50mm f/1.4, natural skin texture, crisp focus, centered subject, no text`
+      : isPortrait
+      ? `${refinedPrompt}, photorealistic 35mm full-frame portrait photography, subject centered cleanly for mobile and desktop wallpaper, natural skin texture, moody lighting, no text`
+      : `${refinedPrompt}, photorealistic 35mm cinema still, subject centered, ultra realistic, natural lighting, no text`;
     const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
       finalPrompt
     )}?width=${width}&height=${height}&nologo=true&seed=${seed}`;

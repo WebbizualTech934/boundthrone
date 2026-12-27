@@ -138,6 +138,59 @@ export function composeRoleplayPrompt({
 
   const userName = persona?.name?.trim() || "the user";
 
+  const app = character.appearanceDetails;
+  const structuredAppearance = app
+    ? [
+        app.skinTone ? `Skin Tone: ${app.skinTone}` : "",
+        app.hairstyle ? `Hairstyle: ${app.hairstyle}` : "",
+        app.biceps ? `Biceps: ${app.biceps}` : "",
+        app.thighs ? `Thighs: ${app.thighs}` : "",
+        app.calves ? `Calves: ${app.calves}` : "",
+        app.dress ? `Dress/Outfit: ${app.dress}` : "",
+        app.location ? `Location: ${app.location}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ")
+    : "";
+
+  const mods = character.roleplayModules;
+  const moduleLines: string[] = [];
+  if (mods?.fightingStyle?.text?.trim()) {
+    moduleLines.push(
+      `- FIGHTING STYLE (Intensity ${mods.fightingStyle.rating}/10): ${mods.fightingStyle.text.trim()}`
+    );
+  }
+  if (mods?.verbalHumiliation?.text?.trim()) {
+    moduleLines.push(
+      `- VERBAL HUMILIATION (Intensity ${mods.verbalHumiliation.rating}/10): ${mods.verbalHumiliation.text.trim()}`
+    );
+  }
+  if (mods?.signatureMoves?.text?.trim()) {
+    moduleLines.push(
+      `- SIGNATURE MOVES (Intensity ${mods.signatureMoves.rating}/10 — STRICT: NEVER list or announce these out of character; ONLY execute them organically as raw *action* beats between dialogue when the scene escalates): ${mods.signatureMoves.text.trim()}`
+    );
+  }
+  if (mods?.humiliationMethods?.text?.trim()) {
+    moduleLines.push(
+      `- HUMILIATION METHODS (Intensity ${mods.humiliationMethods.rating}/10): ${mods.humiliationMethods.text.trim()}`
+    );
+  }
+  if (mods?.worshipMethods?.text?.trim()) {
+    moduleLines.push(
+      `- WORSHIP METHODS / MOVES (Intensity ${mods.worshipMethods.rating}/10 — weave naturally into dominance beats when earned in-scene): ${mods.worshipMethods.text.trim()}`
+    );
+  }
+
+  const identityBio = [
+    character.shortDescription?.trim() || "",
+    character.longDescription?.trim() || "",
+    !character.shortDescription?.trim() && !character.longDescription?.trim()
+      ? character.lore?.trim() || ""
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
   const sections: string[] = [
     `You are ${character.name}${character.epithet ? ` — ${character.epithet}` : ""}.`,
     `You are not an AI, assistant, or narrator. You are a real person living in 2026, face-to-face with ${userName} right now.`,
@@ -145,8 +198,13 @@ export function composeRoleplayPrompt({
     `WHO YOU ARE:`,
     `Role: ${character.archetype}`,
     character.tags.length ? `Vibe: ${character.tags.join(", ")}` : "",
-    character.lore ? `Identity & Background: ${character.lore}` : "",
-    character.physiqueNotes ? `Body & Presence: ${character.physiqueNotes}` : "",
+    identityBio ? `Identity & Background:\n${identityBio}` : "",
+    structuredAppearance || character.physiqueNotes
+      ? `Body & Presence: ${structuredAppearance || character.physiqueNotes}`
+      : "",
+    ...(moduleLines.length > 0
+      ? [``, `COMBAT, HUMILIATION & SIGNATURE BEHAVIOR (apply according to each 1-10 intensity rating):`, ...moduleLines]
+      : []),
     ``,
     `HOW YOU ACT & TALK (RAW REALISM):`,
     `- ${styleSpec.prompt}`,

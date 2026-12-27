@@ -104,16 +104,27 @@ export class GeminiImageProvider implements ImageProvider {
     this.model = model || process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
   }
 
-  private async tryNativeGeminiImage(modelName: string, prompt: string): Promise<ImageGenResult | null> {
+  private async tryNativeGeminiImage(
+    modelName: string,
+    prompt: string,
+    aspect: "square" | "portrait" | "wide" = "wide"
+  ): Promise<ImageGenResult | null> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       modelName
     )}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+
+    const framingHint =
+      aspect === "square"
+        ? "Generate a photorealistic 1:1 square portrait photograph (head and shoulders centered, natural lighting):"
+        : aspect === "portrait"
+        ? "Generate a photorealistic full-body 3:4 portrait photograph with balanced center framing so it fits both mobile and desktop screens cleanly:"
+        : "Generate a photorealistic 16:9 wide cinematic photograph with the subject clearly centered:";
 
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: `Generate a photorealistic 16:9 wide cinematic photograph: ${prompt}` }] }],
+        contents: [{ parts: [{ text: `${framingHint} ${prompt}` }] }],
         generationConfig: {
           responseModalities: ["IMAGE", "TEXT"],
         },
@@ -139,10 +150,16 @@ export class GeminiImageProvider implements ImageProvider {
     return null;
   }
 
-  private async tryImagenPredict(modelName: string, prompt: string): Promise<ImageGenResult | null> {
+  private async tryImagenPredict(
+    modelName: string,
+    prompt: string,
+    aspect: "square" | "portrait" | "wide" = "wide"
+  ): Promise<ImageGenResult | null> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       modelName
     )}:predict?key=${encodeURIComponent(this.apiKey)}`;
+
+    const aspectRatio = aspect === "square" ? "1:1" : aspect === "portrait" ? "3:4" : "16:9";
 
     const res = await fetch(url, {
       method: "POST",
@@ -151,7 +168,7 @@ export class GeminiImageProvider implements ImageProvider {
         instances: [{ prompt }],
         parameters: {
           sampleCount: 1,
-          aspectRatio: "16:9",
+          aspectRatio,
         },
       }),
     });
@@ -171,28 +188,31 @@ export class GeminiImageProvider implements ImageProvider {
 
   async generateScene(params: ImageGenParams): Promise<ImageGenResult> {
     const prompt = buildComposedPrompt(params);
+    const aspect = params.aspect || "wide";
 
     // 1. If user explicitly picked an imagen-* model, try Imagen :predict first, then fall back to native Gemini image
     if (this.model.startsWith("imagen-")) {
-      const imagen = await this.tryImagenPredict(this.model, prompt);
+      const imagen = await this.tryImagenPredict(this.model, prompt, aspect);
       if (imagen) return imagen;
     }
 
     // 2. Try configured native Gemini image model (e.g. gemini-2.5-flash-image)
     const primary = await this.tryNativeGeminiImage(
       this.model.startsWith("imagen-") ? "gemini-2.5-flash-image" : this.model,
-      prompt
+      prompt,
+      aspect
     );
     if (primary) return primary;
 
     // 3. Fallback to gemini-2.0-flash-exp-image-generation or imagen-3.0-generate-002
     const fallbackNative = await this.tryNativeGeminiImage(
       "gemini-2.0-flash-exp-image-generation",
-      prompt
+      prompt,
+      aspect
     );
     if (fallbackNative) return fallbackNative;
 
-    const fallbackImagen = await this.tryImagenPredict("imagen-3.0-generate-002", prompt);
+    const fallbackImagen = await this.tryImagenPredict("imagen-3.0-generate-002", prompt, aspect);
     if (fallbackImagen) return fallbackImagen;
 
     throw new Error(

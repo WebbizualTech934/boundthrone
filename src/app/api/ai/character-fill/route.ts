@@ -1,23 +1,24 @@
 import { NextResponse } from "next/server";
 import { GeminiProvider } from "@/lib/llm/gemini";
 import { OpenAICompatibleProvider } from "@/lib/llm/openai-compatible";
-import { RoleplayLanguage } from "@/lib/types";
+import {
+  AppearanceDetails,
+  RoleplayLanguage,
+  RoleplayModules,
+} from "@/lib/types";
 
 interface CharacterFillPayload {
   name: string;
   epithet: string;
   archetype: string;
   tags: string[];
-  lore: string;
-  physiqueNotes: string;
+  shortDescription: string;
+  longDescription: string;
   greeting: string;
-  exampleDialogues: { user: string; assistant: string }[];
   memorySummary: string;
-  portraitPrompt: string;
-  wallpaperPrompt: string;
-  physicalTraits: string;
-  wardrobe: string;
-  lightingPalette: string;
+  appearanceDetails: AppearanceDetails;
+  roleplayModules: RoleplayModules;
+  exampleDialogues: { user: string; assistant: string }[];
   toneControls: {
     psychologicalTension: number;
     visceralCombat: number;
@@ -25,37 +26,58 @@ interface CharacterFillPayload {
   };
 }
 
-function extractJsonObject(raw: string): Record<string, unknown> | null {
-  const cleaned = raw
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-  try {
-    return JSON.parse(cleaned) as Record<string, unknown>;
-  } catch {
-    const start = cleaned.indexOf("{");
-    const end = cleaned.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      try {
-        return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
-      } catch {
-        return null;
-      }
-    }
-    return null;
+function parseTaggedSections(raw: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  const regex = /===\s*([A-Z0-9_]+)\s*===/g;
+  const matches: { key: string; start: number; end: number }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(raw)) !== null) {
+    matches.push({ key: m[1], start: m.index, end: regex.lastIndex });
   }
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const next = matches[i + 1];
+    const value = raw.slice(cur.end, next ? next.start : raw.length).trim();
+    result[cur.key] = value;
+  }
+  return result;
+}
+
+function parseRating(val: string | undefined, fallback: number): number {
+  const match = (val || "").match(/\d+/);
+  if (!match) return fallback;
+  const num = Number.parseInt(match[0], 10);
+  if (Number.isNaN(num)) return fallback;
+  return Math.min(10, Math.max(1, num));
+}
+
+function parseExamples(raw: string | undefined): { user: string; assistant: string }[] {
+  if (!raw) return [];
+  const pairs: { user: string; assistant: string }[] = [];
+  const blocks = raw.split(/\n\s*\n+/);
+  for (const block of blocks) {
+    const userMatch = block.match(/USER:\s*([\s\S]*?)(?=\nCHAR:|$)/i);
+    const charMatch = block.match(/CHAR:\s*([\s\S]*)/i);
+    if (userMatch && charMatch) {
+      const user = userMatch[1].trim();
+      const assistant = charMatch[1].trim();
+      if (user && assistant) pairs.push({ user, assistant });
+    }
+  }
+  return pairs.slice(0, 5);
 }
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const themePrompt = String(body?.themePrompt || "").trim();
+    const overview = String(body?.themePrompt || body?.overview || "").trim();
     const language: RoleplayLanguage = body?.language === "tanglish" ? "tanglish" : "english";
+    const mode = body?.mode === "expand-long" ? "expand-long" : "full";
     const cfg = body?.aiConfig || {};
 
-    if (!themePrompt) {
+    if (!overview) {
       return NextResponse.json(
-        { error: "Enter a theme or character idea first." },
+        { error: "Paste a character overview first." },
         { status: 400 }
       );
     }
@@ -86,45 +108,130 @@ export async function POST(req: Request) {
 
     const langGuide =
       language === "tanglish"
-        ? `LANGUAGE: TANGLISH. Write the "greeting" and "exampleDialogues" assistant replies in natural, punchy, modern South Indian Tanglish (Tamil words written in English/Latin letters mixed naturally with English—e.g. "Ennada paakura?", "Lusu", "Romba over-a pesadha", "Seri vaa paapom"). Keep action *italics* in crisp English. Do NOT use Tamil Unicode script.`
-        : `LANGUAGE: PURE ENGLISH. Write the "greeting" and "exampleDialogues" in sharp, natural, modern 2026 everyday English. Zero medieval or archaic words.`;
+        ? `LANGUAGE: TANGLISH. Write GREETING, VERBAL_HUMILIATION phrases, and EXAMPLE_DIALOGUES in natural, raw modern South Indian Tanglish (Tamil words in English letters mixed seamlessly with English). Keep action *italics* in crisp English.`
+        : `LANGUAGE: PURE ENGLISH. Write in raw, natural 2026 everyday English with zero archaic or theatrical phrasing.`;
 
-    const systemPrompt = `You are a dark-drama fiction character architect creating an authored, realistic 2026 modern-world adult roleplay character profile for a private creative writing app.
-The user will give you a short theme or concept. Your job is to ENHANCE IT INTENSELY—making the character ruthless, merciless, psychologically piercing, unapologetic, and grounded in gritty real-world 2026 human tension with zero sugarcoating and zero mercy.
-Keep it strictly realistic and non-gory: NO blood, NO gore, and NO explicit sexual content. Focus on razor-sharp psychological dominance, ruthless mockery, intimidation, humiliation arcs, rivalry, and hard-hitting non-gory fist-fight action (punches, kicks, slaps, leg sweeps, grapples, looming posture, raw strength, and unyielding no-mercy attitude).
+    if (mode === "expand-long") {
+      let expanded = "";
+      let streamError = "";
+      for await (const ev of provider.streamChat({
+        systemPrompt: `You expand a character overview into a rich, raw, realistic 2026 long character description (plain prose, NO JSON, NO markdown code blocks, 2500-5000 characters). Cover backstory, psychology, dominance triggers, fighting mindset, verbal edge, vulnerabilities/boundaries, and how they command every room. Keep it realistic and non-gory (no blood, no gore, no explicit sexual content). ${langGuide}`,
+        messages: [{ role: "user", content: overview }],
+        temperature: 0.9,
+        topP: 0.93,
+        topK: 48,
+        maxTokens: 2048,
+        characterName: "Character Architect",
+      })) {
+        if (ev.type === "delta") expanded += ev.text;
+        if (ev.type === "done" && ev.fullText) expanded = ev.fullText;
+        if (ev.type === "error" || ev.type === "rate_limit") streamError = ev.message;
+        if (ev.type === "refusal") streamError = ev.reason;
+      }
+      if (streamError && !expanded.trim()) {
+        return NextResponse.json({ error: streamError }, { status: 429 });
+      }
+      return NextResponse.json({
+        longDescription: expanded.trim().slice(0, 12000),
+      });
+    }
 
+    const systemPrompt = `You are a dark-drama fiction character architect converting a user's plain-text overview into a complete, raw, realistic 2026 roleplay character profile.
+Make the character raw, unapologetic, psychologically intense, and realistic—NO JSON, NO markdown fences, NO blood/gore, NO explicit sexual content.
 ${langGuide}
 
-CRITICAL OUTPUT RULES:
-- Return ONLY a single valid JSON object (no markdown fences, no commentary before or after).
-- Every field must feel like a real 2026 human being—NO kings, queens, medieval thrones, castles, or archaic English.
-- The JSON must match this exact schema:
-{
-  "name": "Realistic modern full or first name",
-  "epithet": "Short punchy modern title/role (3-6 words)",
-  "archetype": "2-4 word archetype label",
-  "tags": ["4 to 6 sharp tags"],
-  "lore": "2-3 vivid, intense paragraphs detailing their ruthless personality, backstory, psychological warfare tactics, dominance style, and what makes them terrifyingly unforgettable in 2026.",
-  "physiqueNotes": "Detailed realistic physical description: height, build, athletic/muscular or intimidating presence, eyes, posture, micro-expressions, and body language.",
-  "greeting": "A gripping, immersive first message in-character (2 short paragraphs max, using *italics* for brief physical actions and quotes for sharp dialogue in the requested language).",
-  "exampleDialogues": [
-    { "user": "Short realistic user excuse or comment", "assistant": "Blunt, cold 1-line shutdown (under 15 words)" },
-    { "user": "User pushes back or challenges them", "assistant": "Cutting, sarcastic or intimidating response in the requested language" },
-    { "user": "User tries to back down or lie", "assistant": "High-tension psychological confrontation (1-2 tight paragraphs)" },
-    { "user": "Moment turns physical or tense", "assistant": "Raw, realistic non-gory physical dominance beat" }
-  ],
-  "memorySummary": "2 concise sentences summarizing their core identity, dynamic, and speech style.",
-  "portraitPrompt": "Photorealistic 35mm cinema portrait description of the character (age, ethnicity/look, expression, clothing, lighting) for a 1:1 avatar.",
-  "wallpaperPrompt": "Photorealistic wide 35mm cinema scene showing the character clearly in frame inside their signature real-world 2026 setting.",
-  "physicalTraits": "Concise visual anchor traits (age, hair, eyes, build, expression)",
-  "wardrobe": "Specific modern 2026 outfit",
-  "lightingPalette": "Cinematic real-world lighting and atmosphere",
-  "toneControls": {
-    "psychologicalTension": 92,
-    "visceralCombat": 88,
-    "dialogueCadence": "brutal"
-  }
-}`;
+OUTPUT FORMAT (STRICT — use these exact ===TAG=== headers in plain text, NEVER output JSON):
+
+===NAME===
+Realistic modern name
+
+===EPITHET===
+Short punchy 3-6 word title
+
+===ARCHETYPE===
+2-4 word archetype
+
+===TAGS===
+4 to 6 comma-separated tags
+
+===BICEPS===
+Detailed realistic description of biceps/arms
+
+===THIGHS===
+Detailed realistic description of thighs
+
+===CALVES===
+Detailed realistic description of calves
+
+===SKINTONE===
+Natural skin tone description
+
+===DRESS===
+Specific modern 2026 outfit/dress
+
+===LOCATION===
+Signature real-world 2026 location
+
+===HAIRSTYLE===
+Specific hairstyle
+
+===WALLPAPER_SCENARIO===
+Exact photorealistic pose, expression, camera framing, and lighting for their wallpaper
+
+===SHORT_DESCRIPTION===
+Vivid, raw character summary (150-350 words, strictly under 1000 words, plain text)
+
+===FIGHTING_STYLE===
+Detailed realistic non-gory fighting style, combat rhythm, and physical pressure
+
+===FIGHTING_RATING===
+Number from 1 to 10
+
+===VERBAL_HUMILIATION===
+How they dismantle confidence verbally, tone, sharp taunts, silence, and mind games
+
+===VERBAL_RATING===
+Number from 1 to 10
+
+===SIGNATURE_MOVES===
+3 to 5 realistic signature physical moves/holds/strikes performed naturally during roleplay scenes
+
+===SIGNATURE_RATING===
+Number from 1 to 10
+
+===HUMILIATION_METHODS===
+Calculated psychological/situational humiliation tactics they use
+
+===HUMILIATION_RATING===
+Number from 1 to 10
+
+===WORSHIP_METHODS===
+Specific dominance/worship moves and rituals they demand or enforce during roleplay
+
+===WORSHIP_RATING===
+Number from 1 to 10
+
+===LONG_DESCRIPTION===
+Deep, vivid multi-paragraph character bible (1500-3500 characters) covering backstory, psychology, dominance style, triggers, habits, and dynamics
+
+===GREETING===
+Gripping first message in-character (1-2 tight paragraphs using *italics* for actions and "quotes" for spoken lines)
+
+===MEMORY_SUMMARY===
+2 concise sentences summarizing core identity and speech style
+
+===EXAMPLE_DIALOGUES===
+USER: Short user excuse or comment
+CHAR: Blunt 1-line raw shutdown (under 15 words)
+
+USER: User pushes back
+CHAR: Cutting sarcastic pushback
+
+USER: User tries to back down
+CHAR: High-tension psychological confrontation
+
+USER: Scene turns physical
+CHAR: Raw non-gory physical dominance beat`;
 
     let fullText = "";
     let streamError = "";
@@ -134,17 +241,18 @@ CRITICAL OUTPUT RULES:
       messages: [
         {
           role: "user",
-          content: `Theme / Concept to brutally enhance and expand into a full character profile:\n"${themePrompt}"\n\nReturn ONLY the JSON object.`,
+          content: `Fill every ===TAG=== section from this overview (plain text only, NO JSON):\n\n${overview}`,
         },
       ],
       temperature: 0.9,
-      maxTokens: 1600,
+      topP: 0.93,
+      topK: 48,
+      maxTokens: 3200,
       characterName: "Character Architect",
     })) {
       if (ev.type === "delta") fullText += ev.text;
       if (ev.type === "done" && ev.fullText) fullText = ev.fullText;
-      if (ev.type === "error") streamError = ev.message;
-      if (ev.type === "rate_limit") streamError = ev.message;
+      if (ev.type === "error" || ev.type === "rate_limit") streamError = ev.message;
       if (ev.type === "refusal") streamError = ev.reason;
     }
 
@@ -152,62 +260,49 @@ CRITICAL OUTPUT RULES:
       return NextResponse.json({ error: streamError }, { status: 429 });
     }
 
-    const parsed = extractJsonObject(fullText);
-    if (!parsed) {
-      return NextResponse.json(
-        {
-          error:
-            "Gemini returned a non-JSON response. Try again with a slightly clearer theme description.",
-        },
-        { status: 502 }
-      );
-    }
+    const s = parseTaggedSections(fullText);
 
-    const rawTone = (parsed.toneControls || {}) as Record<string, unknown>;
-    const cadenceRaw = String(rawTone.dialogueCadence || "brutal").toLowerCase();
-    const dialogueCadence: "archaic" | "sharp" | "poetic" | "brutal" =
-      cadenceRaw === "sharp" || cadenceRaw === "poetic" || cadenceRaw === "archaic"
-        ? cadenceRaw
-        : "brutal";
-
-    const rawExamples = Array.isArray(parsed.exampleDialogues) ? parsed.exampleDialogues : [];
-    const exampleDialogues = rawExamples
-      .map((item) => {
-        const obj = item as Record<string, unknown>;
-        return {
-          user: String(obj?.user || "").trim(),
-          assistant: String(obj?.assistant || "").trim(),
-        };
-      })
-      .filter((p) => p.user && p.assistant)
-      .slice(0, 5);
+    const fightingRating = parseRating(s.FIGHTING_RATING, 9);
+    const verbalRating = parseRating(s.VERBAL_RATING, 9);
+    const signatureRating = parseRating(s.SIGNATURE_RATING, 9);
+    const humiliationRating = parseRating(s.HUMILIATION_RATING, 8);
+    const worshipRating = parseRating(s.WORSHIP_RATING, 8);
 
     const profile: CharacterFillPayload = {
-      name: String(parsed.name || "").trim() || "New Character",
-      epithet: String(parsed.epithet || "").trim(),
-      archetype: String(parsed.archetype || "Relentless Rival").trim(),
-      tags: Array.isArray(parsed.tags)
-        ? parsed.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 8)
-        : ["Modern 2026", "High Tension"],
-      lore: String(parsed.lore || "").trim(),
-      physiqueNotes: String(parsed.physiqueNotes || "").trim(),
-      greeting: String(parsed.greeting || "").trim(),
-      exampleDialogues,
-      memorySummary: String(parsed.memorySummary || "").trim(),
-      portraitPrompt: String(parsed.portraitPrompt || "").trim(),
-      wallpaperPrompt: String(parsed.wallpaperPrompt || "").trim(),
-      physicalTraits: String(parsed.physicalTraits || "").trim(),
-      wardrobe: String(parsed.wardrobe || "").trim(),
-      lightingPalette:
-        String(parsed.lightingPalette || "").trim() ||
-        "moody modern ambient night lighting, realistic shadows",
+      name: s.NAME || "New Character",
+      epithet: s.EPITHET || "",
+      archetype: s.ARCHETYPE || "Relentless Rival",
+      tags: (s.TAGS || "Modern 2026, High Tension")
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 8),
+      shortDescription: (s.SHORT_DESCRIPTION || overview).slice(0, 6500),
+      longDescription: (s.LONG_DESCRIPTION || s.SHORT_DESCRIPTION || overview).slice(0, 12000),
+      greeting: s.GREETING || "",
+      memorySummary: s.MEMORY_SUMMARY || "",
+      appearanceDetails: {
+        biceps: s.BICEPS || "",
+        thighs: s.THIGHS || "",
+        calves: s.CALVES || "",
+        skinTone: s.SKINTONE || "",
+        dress: s.DRESS || "",
+        location: s.LOCATION || "",
+        hairstyle: s.HAIRSTYLE || "",
+        wallpaperScenario: s.WALLPAPER_SCENARIO || "",
+      },
+      roleplayModules: {
+        fightingStyle: { text: s.FIGHTING_STYLE || "", rating: fightingRating },
+        verbalHumiliation: { text: s.VERBAL_HUMILIATION || "", rating: verbalRating },
+        signatureMoves: { text: s.SIGNATURE_MOVES || "", rating: signatureRating },
+        humiliationMethods: { text: s.HUMILIATION_METHODS || "", rating: humiliationRating },
+        worshipMethods: { text: s.WORSHIP_METHODS || "", rating: worshipRating },
+      },
+      exampleDialogues: parseExamples(s.EXAMPLE_DIALOGUES),
       toneControls: {
-        psychologicalTension: Math.min(
-          100,
-          Math.max(0, Number(rawTone.psychologicalTension ?? 92))
-        ),
-        visceralCombat: Math.min(100, Math.max(0, Number(rawTone.visceralCombat ?? 88))),
-        dialogueCadence,
+        psychologicalTension: Math.min(100, Math.max(60, Math.round(((verbalRating + humiliationRating) / 2) * 10))),
+        visceralCombat: Math.min(100, Math.max(50, Math.round(((fightingRating + signatureRating) / 2) * 10))),
+        dialogueCadence: "brutal",
       },
     };
 

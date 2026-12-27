@@ -4,6 +4,7 @@ export interface ImageGenParams {
   characterName: string;
   scenePrompt: string;
   sceneHash: string;
+  aspect?: "square" | "portrait" | "wide";
   visualAnchor?: SerializedVisualAnchor | null;
   priorScenePrompt?: string | null;
 }
