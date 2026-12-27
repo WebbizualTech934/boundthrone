@@ -132,7 +132,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: streamError }, { status: 429 });
       }
       return NextResponse.json({
-        longDescription: expanded.trim().slice(0, 12000),
+        longDescription: expanded.trim(),
       });
     }
 
@@ -278,7 +278,7 @@ CHAR: Raw non-gory physical dominance beat`;
         .filter(Boolean)
         .slice(0, 8),
       shortDescription: (s.SHORT_DESCRIPTION || overview).slice(0, 6500),
-      longDescription: (s.LONG_DESCRIPTION || s.SHORT_DESCRIPTION || overview).slice(0, 12000),
+      longDescription: s.LONG_DESCRIPTION || s.SHORT_DESCRIPTION || overview,
       greeting: s.GREETING || "",
       memorySummary: s.MEMORY_SUMMARY || "",
       appearanceDetails: {

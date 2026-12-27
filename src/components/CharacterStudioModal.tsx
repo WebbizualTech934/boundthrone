@@ -220,25 +220,25 @@ export function CharacterStudioModal({
 
   function buildImagePrompt(kind: "avatar" | "wallpaper"): string {
     const details = buildAppearanceSummary(appearance);
-    const baseName = name.trim() || "modern 2026 character";
+    const baseName = name.trim() || "real person";
     if (kind === "avatar") {
       return [
-        `Photorealistic 1:1 close-up portrait of ${baseName}`,
-        appearance.skinTone && `${appearance.skinTone} skin`,
+        `Candid unedited real-life 1:1 photograph of a real human (${baseName})`,
+        appearance.skinTone && `${appearance.skinTone} natural skin with real pores`,
         appearance.hairstyle && `${appearance.hairstyle} hair`,
-        appearance.biceps && `athletic shoulders and ${appearance.biceps}`,
-        appearance.dress && `wearing ${appearance.dress}`,
-        appearance.location && `background: ${appearance.location}`,
-        "intense realistic gaze, natural skin texture, 35mm photography, centered portrait",
+        appearance.biceps && `real athletic shoulders and ${appearance.biceps}`,
+        appearance.dress && `wearing real everyday ${appearance.dress}`,
+        appearance.location && `in an authentic real-world ${appearance.location}`,
+        "natural unposed camera look, real human eyes and expression, shot on 50mm DSLR, natural real lighting, zero CGI or airbrushing",
       ]
         .filter(Boolean)
         .join(", ");
     }
     return [
-      `Photorealistic full-frame scene of ${baseName}`,
+      `Candid unedited real-life photograph of a real human (${baseName}) in an authentic real-world place`,
       details,
-      appearance.wallpaperScenario && `Scenario & pose: ${appearance.wallpaperScenario}`,
-      "subject cleanly centered so it auto-fits both mobile and desktop screens, 35mm cinema photography, natural lighting, ultra realistic",
+      appearance.wallpaperScenario && `Real-life pose & moment: ${appearance.wallpaperScenario}`,
+      "subject centered cleanly so it auto-fits both mobile and desktop screens, raw natural skin texture, genuine real-world environment and natural lighting, shot on 35mm DSLR camera, zero CGI, zero 3D render, zero airbrushing",
     ]
       .filter(Boolean)
       .join(". ");
@@ -259,11 +259,12 @@ export function CharacterStudioModal({
           aspect: "square",
           visualAnchor: {
             stylePrompt:
-              "photorealistic 35mm cinema portrait photography, 50mm f/1.4, modern 2026 real human",
+              "candid unedited real-life photograph of a real human in a real place, 50mm DSLR lens, natural skin pores, authentic lighting, zero CGI",
             physicalTraits: buildAppearanceSummary(appearance),
             wardrobe: appearance.dress,
-            lightingPalette: "natural realistic lighting, sharp focus",
-            negativePrompt: "cartoon, anime, painting, watermark, text, deformed",
+            lightingPalette: "authentic natural daylight or ordinary indoor real-world lighting",
+            negativePrompt:
+              "CGI, 3D render, airbrushed skin, plastic skin, glossy, cartoon, anime, painting, illustration, watermark, text, deformed",
           },
           aiConfig,
         }),
@@ -297,11 +298,12 @@ export function CharacterStudioModal({
           aspect: "portrait",
           visualAnchor: {
             stylePrompt:
-              "photorealistic 35mm cinema photography, modern 2026 real-world full scene, centered subject auto-fitting mobile and desktop",
+              "candid unedited real-life photograph of a real human in a genuine real-world location, 35mm DSLR camera, centered subject auto-fitting mobile and desktop, zero CGI or airbrushing",
             physicalTraits: buildAppearanceSummary(appearance),
             wardrobe: appearance.dress,
-            lightingPalette: "realistic cinematic ambient lighting, natural skin texture",
-            negativePrompt: "cartoon, anime, painting, watermark, text, cropped face",
+            lightingPalette: "authentic real-world natural daylight or ordinary indoor lighting",
+            negativePrompt:
+              "CGI, 3D render, airbrushed skin, plastic skin, glossy, fantasy, cartoon, anime, painting, watermark, text, cropped face",
           },
           aiConfig,
         }),
@@ -449,7 +451,7 @@ export function CharacterStudioModal({
         setError(data?.error || "Could not expand long description.");
         return;
       }
-      setLongDescription(data.longDescription.slice(0, 12000));
+      setLongDescription(data.longDescription);
       setStatusNote("Long description expanded in plain prose!");
     } catch {
       setError("Network error expanding long description.");
@@ -558,7 +560,7 @@ export function CharacterStudioModal({
         physiqueNotes: physiqueSummary,
         appearanceDetails: appearance,
         shortDescription: shortDescription.trim(),
-        longDescription: longDescription.trim().slice(0, 12000),
+        longDescription: longDescription.trim(),
         roleplayModules: modules,
         tags: tagsText
           .split(",")
@@ -582,11 +584,12 @@ export function CharacterStudioModal({
           id: character?.visualAnchor?.id || generateId("va"),
           characterId: charId,
           stylePrompt:
-            "photorealistic 35mm cinema photography, modern 2026 real-world setting, natural skin texture",
+            "candid unedited real-life photograph of a real human in a real physical place, 35mm DSLR camera, natural skin pores, zero CGI",
           physicalTraits: physiqueSummary,
           wardrobe: appearance.dress,
-          lightingPalette: "realistic cinematic ambient lighting",
-          negativePrompt: "cartoon, anime, painting, illustration, watermark, text",
+          lightingPalette: "authentic real-world natural lighting",
+          negativePrompt:
+            "CGI, 3D render, airbrushed, plastic skin, cartoon, anime, painting, illustration, watermark, text",
           referenceImageUrl: character?.visualAnchor?.referenceImageUrl ?? null,
           seed: character?.visualAnchor?.seed ?? null,
         },
@@ -1048,22 +1051,13 @@ export function CharacterStudioModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-sm font-semibold text-[#f5dfb0] sm:text-base">
-                    Long Description (Character Bible)
+                    Long Description (Unlimited)
                   </h3>
                   <p className="text-xs text-[#9a91a4]">
-                    Deep backstory, psychology, triggers, habits, speech quirks, and rules—up to 12,000 characters.
+                    Deep backstory, psychology, triggers, habits, speech quirks, and rules—no character limit.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span
-                    className={`text-xs font-medium ${
-                      longDescription.length >= 11500
-                        ? "text-[#ff8596]"
-                        : "text-[#d4af63]"
-                    }`}
-                  >
-                    {longDescription.length.toLocaleString()} / 12,000 chars
-                  </span>
                   <button
                     type="button"
                     onClick={handleExpandLongDescription}
@@ -1078,8 +1072,7 @@ export function CharacterStudioModal({
 
               <textarea
                 value={longDescription}
-                onChange={(e) => setLongDescription(e.target.value.slice(0, 12000))}
-                maxLength={12000}
+                onChange={(e) => setLongDescription(e.target.value)}
                 rows={18}
                 placeholder="Write everything about their past, mindset, ego, vulnerabilities, how they escalate tension, how they react to disrespect, and their full world..."
                 className="min-h-[340px] w-full flex-1 rounded-2xl border border-white/10 bg-[#15121c] p-4 text-sm leading-relaxed text-[#f0ebe3] placeholder-[#6f687a] outline-none focus:border-[#d4af63]/55"
@@ -1311,17 +1304,13 @@ export function CharacterStudioModal({
               <div className="space-y-1.5 rounded-2xl border border-white/10 bg-[#15121c] p-4">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-[#f3ede4]">
-                    Long Description
+                    Long Description (Unlimited)
                   </label>
-                  <span className="text-[11px] text-[#d4af63]">
-                    {longDescription.length.toLocaleString()} / 12,000 chars
-                  </span>
                 </div>
                 <textarea
                   rows={6}
-                  maxLength={12000}
                   value={longDescription}
-                  onChange={(e) => setLongDescription(e.target.value.slice(0, 12000))}
+                  onChange={(e) => setLongDescription(e.target.value)}
                   className="w-full rounded-xl border border-white/10 bg-[#100d16] px-3 py-2 text-xs leading-relaxed text-[#ece7df] outline-none focus:border-[#d4af63]/50"
                 />
               </div>

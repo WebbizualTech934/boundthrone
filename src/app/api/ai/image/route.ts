@@ -76,9 +76,7 @@ async function refinePromptWithGeminiText(
           {
             parts: [
               {
-                text: `Rewrite this into one concise, vivid photorealistic 35mm cinema photography prompt (max 42 words, modern 2026 real-world look, no text, no watermarks). ${includePersonInstruction} Style: ${
-                  anchor?.stylePrompt || "photorealistic 35mm cinema still, moody realistic lighting"
-                }. Scene: ${rawPrompt}`,
+                text: `Rewrite this into one concise, authentic real-life photography prompt (max 45 words) of a REAL HUMAN in a REAL EVERYDAY PLACE—candid unedited DSLR/phone photo look, real skin pores, natural clothing creases, genuine real-world background, natural lighting, NO CGI, NO 3D render, NO airbrushed glamour, NO text, NO watermarks. ${includePersonInstruction} Scene: ${rawPrompt}`,
               },
             ],
           },
@@ -196,10 +194,10 @@ export async function POST(req: Request) {
     const width = isSquare ? 768 : isPortrait ? 900 : 1280;
     const height = isSquare ? 768 : isPortrait ? 1200 : 720;
     const finalPrompt = isSquare
-      ? `${refinedPrompt}, photorealistic 35mm close-up portrait photography, 50mm f/1.4, natural skin texture, crisp focus, centered subject, no text`
+      ? `${refinedPrompt}, candid unedited real-life portrait photograph of a real human, natural skin pores and imperfections, shot on 50mm lens, authentic real-world background, natural lighting, not CGI, not 3D, not airbrushed, no text`
       : isPortrait
-      ? `${refinedPrompt}, photorealistic 35mm full-frame portrait photography, subject centered cleanly for mobile and desktop wallpaper, natural skin texture, moody lighting, no text`
-      : `${refinedPrompt}, photorealistic 35mm cinema still, subject centered, ultra realistic, natural lighting, no text`;
+      ? `${refinedPrompt}, candid unedited real-life photograph of a real human in a real physical place, subject centered for mobile and desktop wallpaper, raw natural skin texture, real ambient daylight or indoor light, shot on 35mm camera, not CGI, not 3D, not airbrushed, no text`
+      : `${refinedPrompt}, candid unedited real-life photograph of a real human in a real physical place, natural lighting, shot on 35mm DSLR, not CGI, not 3D, not airbrushed, no text`;
     const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
       finalPrompt
     )}?width=${width}&height=${height}&nologo=true&seed=${seed}`;

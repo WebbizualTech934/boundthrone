@@ -6,23 +6,26 @@ function buildComposedPrompt(params: ImageGenParams): string {
     parts.push(params.visualAnchor.stylePrompt);
   } else {
     parts.push(
-      "photorealistic 35mm cinema photography, modern 2026 real-world setting, natural skin texture, dramatic ambient lighting"
+      "candid unedited real-life photograph shot on a 35mm DSLR camera, real human with natural skin pores and subtle imperfections, authentic everyday real-world place, natural real-world lighting, zero CGI or airbrushing"
     );
   }
-  parts.push(`Character: ${params.characterName}.`);
+  parts.push(`Real person: ${params.characterName}.`);
   if (params.visualAnchor?.physicalTraits) {
-    parts.push(`Appearance: ${params.visualAnchor.physicalTraits}.`);
+    parts.push(`Physical details: ${params.visualAnchor.physicalTraits}.`);
   }
   if (params.visualAnchor?.wardrobe) {
-    parts.push(`Wardrobe: ${params.visualAnchor.wardrobe}.`);
+    parts.push(`Real everyday clothing: ${params.visualAnchor.wardrobe}.`);
   }
   if (params.visualAnchor?.lightingPalette) {
-    parts.push(`Lighting & Palette: ${params.visualAnchor.lightingPalette}.`);
+    parts.push(`Natural lighting & real environment: ${params.visualAnchor.lightingPalette}.`);
   }
   if (params.priorScenePrompt) {
     parts.push(`Visual continuity from prior frame: ${params.priorScenePrompt}.`);
   }
-  parts.push(`Scene: ${params.scenePrompt}`);
+  parts.push(`Real-world scene: ${params.scenePrompt}`);
+  parts.push(
+    "Strictly look like an actual unedited photograph of a real human being in a real physical location—not digital art, not 3D CGI, not airbrushed, not a movie poster."
+  );
   return parts.join(" ");
 }
 
@@ -115,10 +118,10 @@ export class GeminiImageProvider implements ImageProvider {
 
     const framingHint =
       aspect === "square"
-        ? "Generate a photorealistic 1:1 square portrait photograph (head and shoulders centered, natural lighting):"
+        ? "Take a real, candid, unedited 1:1 square photograph of a real human being in a real place (natural skin texture, real pores, natural camera grain, head and shoulders centered):"
         : aspect === "portrait"
-        ? "Generate a photorealistic full-body 3:4 portrait photograph with balanced center framing so it fits both mobile and desktop screens cleanly:"
-        : "Generate a photorealistic 16:9 wide cinematic photograph with the subject clearly centered:";
+        ? "Take a real, candid, unedited full-body 3:4 photograph of a real human being in an authentic real-world place (subject centered cleanly for mobile and desktop, natural daylight/indoor lighting, zero CGI or airbrushing):"
+        : "Take a real, candid, unedited 16:9 photograph of a real human being in an authentic real-world place (natural lighting, realistic camera lens, zero CGI):";
 
     const res = await fetch(url, {
       method: "POST",
