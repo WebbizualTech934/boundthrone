@@ -112,6 +112,7 @@ export function SettingsView({
   const [llmBaseUrl, setLlmBaseUrl] = useState(workspace.aiConfig.llmBaseUrl);
   const [llmApiKey, setLlmApiKey] = useState(workspace.aiConfig.llmApiKey);
   const [llmModel, setLlmModel] = useState(workspace.aiConfig.llmModel);
+  const [groqApiKey, setGroqApiKey] = useState(workspace.aiConfig.groqApiKey || "");
 
   const [notice, setNotice] = useState<string | null>(null);
   const [testingLlm, setTestingLlm] = useState(false);
@@ -126,10 +127,12 @@ export function SettingsView({
   const isLiveReady =
     provider === "openai-compatible"
       ? Boolean(
-          llmBaseUrl.trim() &&
-            (llmApiKey.trim() ||
-              llmBaseUrl.includes("localhost") ||
-              llmBaseUrl.includes("127.0.0.1"))
+          hasServerGeminiKey ||
+            (llmBaseUrl.trim() &&
+              (llmApiKey.trim() ||
+                groqApiKey.trim() ||
+                llmBaseUrl.includes("localhost") ||
+                llmBaseUrl.includes("127.0.0.1")))
         )
       : Boolean(geminiApiKey.trim() || hasServerGeminiKey);
 
@@ -152,7 +155,8 @@ export function SettingsView({
       geminiImageModel: geminiImageModel.trim() || "gemini-3.1-flash-image",
       llmBaseUrl: llmBaseUrl.trim(),
       llmApiKey: llmApiKey.trim(),
-      llmModel: llmModel.trim() || "llama3.1:8b",
+      llmModel: llmModel.trim() || "deepseek/deepseek-chat-v3-0324:free",
+      groqApiKey: groqApiKey.trim(),
     };
   }
 
@@ -499,15 +503,27 @@ export function SettingsView({
                   className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
                 <label className="text-xs font-medium text-[#c9c5d3]">
-                  OpenRouter / Groq API Key (100% Free — No Credit Card)
+                  OpenRouter API Key (Primary — DeepSeek V3 / Hermes 3)
                 </label>
                 <input
                   type="password"
                   value={llmApiKey}
                   onChange={(e) => setLlmApiKey(e.target.value)}
-                  placeholder="Paste your free OpenRouter (sk-or-v1-...) or Groq (gsk_...) API key"
+                  placeholder="sk-or-v1-... (free at openrouter.ai/keys)"
+                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white placeholder-[#787385] outline-none focus:border-[#d4af63]/50"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-[#c9c5d3]">
+                  Groq API Key (Auto-Failover Backup — Llama 3.3 70B)
+                </label>
+                <input
+                  type="password"
+                  value={groqApiKey}
+                  onChange={(e) => setGroqApiKey(e.target.value)}
+                  placeholder="gsk_... (auto-activates if OpenRouter is busy)"
                   className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white placeholder-[#787385] outline-none focus:border-[#d4af63]/50"
                 />
               </div>

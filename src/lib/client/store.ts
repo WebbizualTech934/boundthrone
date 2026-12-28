@@ -17,6 +17,7 @@ export interface ClientAIConfig {
   llmBaseUrl: string;
   llmApiKey: string;
   llmModel: string;
+  groqApiKey?: string;
   imageProvider: "gemini" | "openai-compatible";
   geminiImageModel: string;
   imageBaseUrl: string;
@@ -44,6 +45,7 @@ export const DEFAULT_AI_CONFIG: ClientAIConfig = {
   llmBaseUrl: "https://openrouter.ai/api/v1",
   llmApiKey: "",
   llmModel: "deepseek/deepseek-chat-v3-0324:free",
+  groqApiKey: "",
   imageProvider: "gemini",
   geminiImageModel: "gemini-3.1-flash-image",
   imageBaseUrl: "",

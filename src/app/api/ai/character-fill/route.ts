@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { GeminiProvider } from "@/lib/llm/gemini";
-import { OpenAICompatibleProvider } from "@/lib/llm/openai-compatible";
+import { resolveChatProviders, streamWithFailover } from "@/lib/llm/resolve-chat-provider";
 import {
   AppearanceDetails,
   RoleplayLanguage,
@@ -70,40 +69,26 @@ function parseExamples(raw: string | undefined): { user: string; assistant: stri
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const overview = String(body?.themePrompt || body?.overview || "").trim();
+    const traitsInput = String(
+      body?.traits || body?.themePrompt || body?.overview || ""
+    ).trim();
     const language: RoleplayLanguage = body?.language === "tanglish" ? "tanglish" : "english";
     const mode = body?.mode === "expand-long" ? "expand-long" : "full";
     const cfg = body?.aiConfig || {};
 
-    if (!overview) {
+    if (!traitsInput) {
       return NextResponse.json(
-        { error: "Paste a character overview first." },
+        { error: "Enter character traits first (e.g. Physique, intimidation, psychological, makes you cold)." },
         { status: 400 }
       );
     }
 
-    const providerType = cfg.provider === "openai-compatible" ? "openai-compatible" : "gemini";
-    let provider;
-
-    if (providerType === "openai-compatible") {
-      const baseUrl = cfg.llmBaseUrl?.trim() || process.env.LLM_BASE_URL?.trim();
-      if (!baseUrl) {
-        return NextResponse.json({ error: "No AI endpoint configured." }, { status: 400 });
-      }
-      provider = new OpenAICompatibleProvider(
-        baseUrl,
-        cfg.llmApiKey || "",
-        cfg.llmModel || "llama3.1:8b"
+    const providers = resolveChatProviders(cfg);
+    if (providers.length === 0) {
+      return NextResponse.json(
+        { error: "Paste your OpenRouter or Groq API key in Admin & Stats first." },
+        { status: 400 }
       );
-    } else {
-      const apiKey = cfg.geminiApiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        return NextResponse.json(
-          { error: "Paste your Gemini API key in Admin & Stats first." },
-          { status: 400 }
-        );
-      }
-      provider = new GeminiProvider(apiKey, cfg.geminiModel || "gemini-3.5-flash-lite");
     }
 
     const langGuide =
@@ -114,9 +99,9 @@ export async function POST(req: Request) {
     if (mode === "expand-long") {
       let expanded = "";
       let streamError = "";
-      for await (const ev of provider.streamChat({
-        systemPrompt: `You expand a character overview into a rich, raw, realistic 2026 long character description (plain prose, NO JSON, NO markdown code blocks, 2500-5000 characters). Cover backstory, psychology, dominance triggers, fighting mindset, verbal edge, vulnerabilities/boundaries, and how they command every room. Keep it realistic and non-gory (no blood, no gore, no explicit sexual content). ${langGuide}`,
-        messages: [{ role: "user", content: overview }],
+      for await (const ev of streamWithFailover(providers, {
+        systemPrompt: `You expand character traits and notes into a rich, raw, ruthless 2026 long character description (plain prose, NO JSON, NO markdown code blocks, 2500-5000 characters). Cover backstory, psychology, dominance triggers, unstoppable fighting mindset, verbal edge, humiliation tactics, and how they command every room. Keep it realistic and non-gory (no blood, no gore, no explicit sexual content). ${langGuide}`,
+        messages: [{ role: "user", content: traitsInput }],
         temperature: 0.9,
         topP: 0.93,
         topK: 48,
@@ -136,8 +121,10 @@ export async function POST(req: Request) {
       });
     }
 
-    const systemPrompt = `You are a dark-drama fiction character architect converting a user's plain-text overview into a complete, raw, realistic 2026 roleplay character profile.
-Make the character raw, unapologetic, psychologically intense, and realistic—NO JSON, NO markdown fences, NO blood/gore, NO explicit sexual content.
+    const systemPrompt = `You are a brutal, realistic dark-drama character architect.
+The user will give you ONLY a list of traits or short keywords (for example: "Physique, intimidation, psychological, makes you cold" or any other traits they want).
+Your job is to DEEPLY ANALYZE every single trait given and build a complete, raw, zero-mercy 2026 roleplay character profile that fills EVERY section below seamlessly.
+Make the character raw, unapologetic, psychologically intense, and realistic—NO JSON, NO markdown fences, NO polite softness, NO blood/gore, NO explicit sexual content.
 ${langGuide}
 
 OUTPUT FORMAT (STRICT — use these exact ===TAG=== headers in plain text, NEVER output JSON):
@@ -236,15 +223,15 @@ CHAR: Raw non-gory physical dominance beat`;
     let fullText = "";
     let streamError = "";
 
-    for await (const ev of provider.streamChat({
+    for await (const ev of streamWithFailover(providers, {
       systemPrompt,
       messages: [
         {
           role: "user",
-          content: `Fill every ===TAG=== section from this overview (plain text only, NO JSON):\n\n${overview}`,
+          content: `Analyze these traits deeply and fill EVERY ===TAG=== section (plain text only, NO JSON):\n\nTRAITS: ${traitsInput}`,
         },
       ],
-      temperature: 0.9,
+      temperature: 0.92,
       topP: 0.93,
       topK: 48,
       maxTokens: 3200,
@@ -277,8 +264,8 @@ CHAR: Raw non-gory physical dominance beat`;
         .map((t) => t.trim())
         .filter(Boolean)
         .slice(0, 8),
-      shortDescription: (s.SHORT_DESCRIPTION || overview).slice(0, 6500),
-      longDescription: s.LONG_DESCRIPTION || s.SHORT_DESCRIPTION || overview,
+      shortDescription: (s.SHORT_DESCRIPTION || traitsInput).slice(0, 6500),
+      longDescription: s.LONG_DESCRIPTION || s.SHORT_DESCRIPTION || traitsInput,
       greeting: s.GREETING || "",
       memorySummary: s.MEMORY_SUMMARY || "",
       appearanceDetails: {

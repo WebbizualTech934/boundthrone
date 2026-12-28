@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { GeminiProvider } from "@/lib/llm/gemini";
-import { OpenAICompatibleProvider } from "@/lib/llm/openai-compatible";
-import { ChatTurn, LLMProvider } from "@/lib/llm/types";
+import { resolveChatProviders, streamWithFailover } from "@/lib/llm/resolve-chat-provider";
+import { ChatTurn } from "@/lib/llm/types";
 
 const aiStreamSchema = z.object({
   systemPrompt: z.string(),
@@ -25,6 +24,7 @@ const aiStreamSchema = z.object({
       llmBaseUrl: z.string().optional(),
       llmApiKey: z.string().optional(),
       llmModel: z.string().optional(),
+      groqApiKey: z.string().optional(),
     })
     .optional(),
 });
@@ -32,25 +32,6 @@ const aiStreamSchema = z.object({
 function sseChunk(event: string, data: unknown): Uint8Array {
   const encoder = new TextEncoder();
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-}
-
-function resolveProvider(cfg?: z.infer<typeof aiStreamSchema>["aiConfig"]): LLMProvider | null {
-  const providerType = cfg?.provider || (process.env.LLM_PROVIDER === "openai-compatible" ? "openai-compatible" : "gemini");
-
-  if (providerType === "openai-compatible") {
-    const baseUrl = cfg?.llmBaseUrl?.trim() || process.env.LLM_BASE_URL?.trim();
-    if (!baseUrl) return null;
-    return new OpenAICompatibleProvider(
-      baseUrl,
-      cfg?.llmApiKey?.trim() || process.env.LLM_API_KEY?.trim() || "",
-      cfg?.llmModel?.trim() || process.env.LLM_MODEL?.trim() || "llama3.1:8b"
-    );
-  }
-
-  const apiKey = cfg?.geminiApiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
-  const model = cfg?.geminiModel?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
-  return new GeminiProvider(apiKey, model);
 }
 
 export async function POST(req: Request) {
@@ -61,17 +42,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid chat request payload" }, { status: 400 });
   }
 
-  const provider = resolveProvider(body.aiConfig);
-  if (!provider) {
+  const providers = resolveChatProviders(body.aiConfig);
+  if (providers.length === 0) {
     return NextResponse.json(
       {
-        error: "No AI API key configured. Open Admin & Stats and paste your Google Gemini API key to chat live.",
+        error:
+          "No AI API key configured. Open Admin & Stats and paste your free OpenRouter or Groq API key to chat live.",
         code: "MISSING_API_KEY",
       },
       { status: 400 }
     );
   }
 
+  const primary = providers[0];
   const turns: ChatTurn[] = body.messages.filter((m) => m.content.trim().length > 0);
 
   const stream = new ReadableStream({
@@ -79,14 +62,15 @@ export async function POST(req: Request) {
       try {
         controller.enqueue(
           sseChunk("meta", {
-            provider: provider.name,
-            model: provider.model,
+            provider: primary.name,
+            model: primary.model,
           })
         );
 
         let fullText = "";
+        let modelUsed = primary.model;
 
-        for await (const event of provider.streamChat({
+        for await (const event of streamWithFailover(providers, {
           systemPrompt: body.systemPrompt,
           messages: turns,
           temperature: body.temperature,
@@ -96,6 +80,8 @@ export async function POST(req: Request) {
           characterName: body.characterName,
           signal: req.signal,
         })) {
+          if (event.activeModel) modelUsed = event.activeModel;
+
           if (event.type === "delta") {
             fullText += event.text;
             controller.enqueue(sseChunk("delta", { text: event.text }));
@@ -119,7 +105,7 @@ export async function POST(req: Request) {
         controller.enqueue(
           sseChunk("done", {
             content: fullText.trim() || "...",
-            model: provider.model,
+            model: modelUsed,
           })
         );
         controller.close();
@@ -127,7 +113,7 @@ export async function POST(req: Request) {
         controller.enqueue(
           sseChunk("error", {
             message: err instanceof Error ? err.message : "Streaming interrupted",
-            provider: provider.name,
+            provider: primary.name,
           })
         );
         controller.close();

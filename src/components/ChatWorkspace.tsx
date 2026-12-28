@@ -130,10 +130,12 @@ export function ChatWorkspace({
   const isAiReady =
     aiConfig.provider === "openai-compatible"
       ? Boolean(
-          aiConfig.llmBaseUrl.trim() &&
-            (aiConfig.llmApiKey.trim() ||
-              aiConfig.llmBaseUrl.includes("localhost") ||
-              aiConfig.llmBaseUrl.includes("127.0.0.1"))
+          hasServerGeminiKey ||
+            (aiConfig.llmBaseUrl.trim() &&
+              (aiConfig.llmApiKey.trim() ||
+                aiConfig.groqApiKey?.trim() ||
+                aiConfig.llmBaseUrl.includes("localhost") ||
+                aiConfig.llmBaseUrl.includes("127.0.0.1")))
         )
       : Boolean(aiConfig.geminiApiKey.trim() || hasServerGeminiKey);
 

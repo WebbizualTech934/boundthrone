@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { GeminiProvider } from "@/lib/llm/gemini";
-import { OpenAICompatibleProvider } from "@/lib/llm/openai-compatible";
+import { resolveChatProviders, streamWithFailover } from "@/lib/llm/resolve-chat-provider";
 
 export async function POST(req: Request) {
   try {
@@ -13,25 +12,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ summary: "" });
     }
 
-    const providerType = cfg.provider === "openai-compatible" ? "openai-compatible" : "gemini";
-    let provider;
-
-    if (providerType === "openai-compatible") {
-      const baseUrl = cfg.llmBaseUrl?.trim() || process.env.LLM_BASE_URL?.trim();
-      if (!baseUrl) {
-        return NextResponse.json({ error: "No AI endpoint configured." }, { status: 400 });
-      }
-      provider = new OpenAICompatibleProvider(baseUrl, cfg.llmApiKey || "", cfg.llmModel || "llama3.1:8b");
-    } else {
-      const apiKey = cfg.geminiApiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        return NextResponse.json({ error: "Paste your Gemini API key in Admin & Stats first." }, { status: 400 });
-      }
-      provider = new GeminiProvider(apiKey, cfg.geminiModel || "gemini-3.5-flash-lite");
+    const providers = resolveChatProviders(cfg);
+    if (providers.length === 0) {
+      return NextResponse.json(
+        { error: "Paste your OpenRouter or Groq API key in Admin & Stats first." },
+        { status: 400 }
+      );
     }
 
     let summary = "";
-    for await (const ev of provider.streamChat({
+    for await (const ev of streamWithFailover(providers, {
       systemPrompt:
         "Summarize the key facts, relationship dynamics, and events from this chat into 3 concise sentences of plain modern English for persistent memory.",
       messages: [{ role: "user", content: lines.slice(-20).join("\n") }],

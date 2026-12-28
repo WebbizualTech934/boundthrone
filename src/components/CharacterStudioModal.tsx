@@ -147,8 +147,8 @@ export function CharacterStudioModal({
     ...(character?.appearanceDetails || {}),
   });
 
-  // Screen 2: Paste Overview, Short Description, 5 Rated Modules
-  const [overviewText, setOverviewText] = useState("");
+  // Screen 2: Character Traits Auto-Fill, Short Description, 5 Rated Modules
+  const [traitsInput, setTraitsInput] = useState("");
   const [shortDescription, setShortDescription] = useState(
     character?.shortDescription || character?.lore || ""
   );
@@ -348,10 +348,12 @@ export function CharacterStudioModal({
     }
   }
 
-  async function handleAutoFillFromOverview() {
-    const raw = overviewText.trim();
+  async function handleAutoFillFromTraits() {
+    const raw = traitsInput.trim();
     if (!raw) {
-      setError("Paste a plain-text overview first to auto-fill everything.");
+      setError(
+        "Enter character traits first (e.g. Physique, intimidation, psychological, makes you cold)."
+      );
       return;
     }
     setAutoFilling(true);
@@ -362,21 +364,30 @@ export function CharacterStudioModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          overview: raw,
+          traits: raw,
           language,
           aiConfig,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data?.profile) {
-        setError(data?.error || "Could not auto-fill from overview.");
+        setError(data?.error || "Could not analyze traits and auto-fill.");
         return;
       }
       const p = data.profile;
       if (p.name) setName(p.name);
       if (p.epithet) setEpithet(p.epithet);
       if (p.archetype) setArchetype(p.archetype);
-      if (Array.isArray(p.tags) && p.tags.length) setTagsText(p.tags.join(", "));
+      const mergedTags = Array.from(
+        new Set([
+          ...raw
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean),
+          ...(Array.isArray(p.tags) ? p.tags : []),
+        ])
+      ).slice(0, 10);
+      if (mergedTags.length) setTagsText(mergedTags.join(", "));
       if (p.shortDescription) setShortDescription(p.shortDescription);
       if (p.longDescription) setLongDescription(p.longDescription);
       if (p.greeting) setGreeting(p.greeting);
@@ -404,10 +415,10 @@ export function CharacterStudioModal({
         setToneControls(p.toneControls);
       }
       setStatusNote(
-        "Everything auto-filled in plain text across Screens 1, 2, and 3! Review or edit any field."
+        "Traits analyzed! Every column across Screens 1, 2, and 3 has been auto-filled in plain text."
       );
     } catch {
-      setError("Network error while auto-filling from overview.");
+      setError("Network error while analyzing traits.");
     } finally {
       setAutoFilling(false);
     }
@@ -416,7 +427,7 @@ export function CharacterStudioModal({
   async function handleExpandLongDescription() {
     const source = [
       name && `Character: ${name}`,
-      overviewText.trim(),
+      traitsInput.trim() && `Traits: ${traitsInput.trim()}`,
       shortDescription.trim(),
       modules.fightingStyle.text && `Fighting Style: ${modules.fightingStyle.text}`,
       modules.verbalHumiliation.text &&
@@ -936,37 +947,53 @@ export function CharacterStudioModal({
             </div>
           )}
 
-          {/* ==================== SCREEN 02: CORE, MOVES & RATINGS ==================== */}
+          {/* ==================== SCREEN 02: TRAITS, MOVES & RATINGS ==================== */}
           {step === 2 && (
             <div className="space-y-4">
-              {/* 1. Paste Overview -> Auto-Fill Everything (NO JSON) */}
+              {/* 1. Character Traits -> Analyze & Auto-Fill Everything (NO JSON) */}
               <div className="space-y-2.5 rounded-2xl border border-[#d4af63]/35 bg-[#18131f] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-display text-sm font-semibold text-[#f5dfb0]">
-                      1. Paste Overview — Auto-Fill Everything
+                      1. Enter Traits — Auto-Fill Everything
                     </h3>
                     <p className="text-[11px] text-[#a59eb2]">
-                      Paste any plain-text idea or character notes. Fills every field automatically—zero JSON.
+                      Give any traits (e.g. Physique, intimidation, psychological, makes you cold) — AI analyzes them and fills every column automatically.
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={handleAutoFillFromOverview}
-                    disabled={autoFilling || !overviewText.trim()}
+                    onClick={handleAutoFillFromTraits}
+                    disabled={autoFilling || !traitsInput.trim()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#b82235] px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-[#b82235]/25 transition hover:bg-[#cf283d] disabled:opacity-45"
                   >
                     <Wand2 className="h-3.5 w-3.5" />
-                    {autoFilling ? "Auto-Filling..." : "Auto-Fill All"}
+                    {autoFilling ? "Analyzing Traits..." : "Analyze & Auto-Fill All"}
                   </button>
                 </div>
                 <textarea
-                  rows={3}
-                  value={overviewText}
-                  onChange={(e) => setOverviewText(e.target.value)}
-                  placeholder="Paste your rough character idea, vibe, fighting style, moves, personality, or background in plain English/Tanglish..."
+                  rows={2}
+                  value={traitsInput}
+                  onChange={(e) => setTraitsInput(e.target.value)}
+                  placeholder="e.g. Physique, intimidation, psychological, makes you cold, ruthless street fighter, mocking..."
                   className="w-full rounded-xl border border-white/10 bg-[#100d15] px-3 py-2 text-xs leading-relaxed text-[#f2eee7] placeholder-[#6f687a] outline-none focus:border-[#d4af63]/55 sm:text-sm"
                 />
+                {traitsInput.trim() && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {traitsInput
+                      .split(",")
+                      .map((t) => t.trim())
+                      .filter(Boolean)
+                      .map((trait, idx) => (
+                        <span
+                          key={`${trait}-${idx}`}
+                          className="rounded-full border border-[#d4af63]/35 bg-[#d4af63]/10 px-2.5 py-0.5 text-[11px] text-[#f5dfb0]"
+                        >
+                          {trait}
+                        </span>
+                      ))}
+                  </div>
+                )}
               </div>
 
               {/* 2. Short Description (within 1000 words) */}
