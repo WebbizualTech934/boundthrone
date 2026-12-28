@@ -45,44 +45,44 @@ interface RPModelPreset {
 
 const FREE_RP_PRESETS: RPModelPreset[] = [
   {
-    id: "or-deepseek-v3",
-    label: "OpenRouter Free — DeepSeek V3",
-    badge: "Best Brutal RP",
-    description: "Zero-softening psychological warfare, humiliation, worship & gritty fights (English + Tanglish).",
-    provider: "openai-compatible",
-    baseUrl: "https://openrouter.ai/api/v1",
-    model: "deepseek/deepseek-chat-v3-0324:free",
-    keyHint: "Free key at openrouter.ai/keys (no credit card)",
-  },
-  {
-    id: "or-hermes-3",
-    label: "OpenRouter Free — Hermes 3 405B",
-    badge: "Most Unfiltered",
-    description: "Zero-polite persona immersion — never lectures, never softens, commits 100% to raw dominance.",
-    provider: "openai-compatible",
-    baseUrl: "https://openrouter.ai/api/v1",
-    model: "nousresearch/hermes-3-llama-3.1-405b:free",
-    keyHint: "Free key at openrouter.ai/keys (no credit card)",
-  },
-  {
-    id: "or-mistral-small",
-    label: "OpenRouter Free — Mistral Small 3.1",
-    badge: "Sharp & Blunt",
-    description: "Cold, blunt, fast backup when DeepSeek or Hermes is busy.",
-    provider: "openai-compatible",
-    baseUrl: "https://openrouter.ai/api/v1",
-    model: "mistralai/mistral-small-3.1-24b-instruct:free",
-    keyHint: "Free key at openrouter.ai/keys (no credit card)",
-  },
-  {
-    id: "groq-llama-70b",
-    label: "Groq Free — Llama 3.3 70B",
-    badge: "Instant Speed",
-    description: "Instant Character.AI streaming speed with generous free daily quota.",
+    id: "groq-qwen38",
+    label: "Groq Free — Qwen 3.8 27B",
+    badge: "Best • Verified Live",
+    description: "Zero-polite, razor-sharp psychological tension, humiliation, worship & nonstop fights at instant C.AI speed.",
     provider: "openai-compatible",
     baseUrl: "https://api.groq.com/openai/v1",
-    model: "llama-3.3-70b-versatile",
-    keyHint: "Free key at console.groq.com/keys (no credit card)",
+    model: "qwen/qwen3.8-27b",
+    keyHint: "Free Groq key (gsk_...) at console.groq.com/keys",
+  },
+  {
+    id: "groq-gpt-oss-120b",
+    label: "Groq Free — GPT-OSS 120B",
+    badge: "120B Heavyweight",
+    description: "Massive 120B open-weights model on Groq — deep tactical mind games & gritty scene detail.",
+    provider: "openai-compatible",
+    baseUrl: "https://api.groq.com/openai/v1",
+    model: "openai/gpt-oss-120b",
+    keyHint: "Free Groq key (gsk_...) at console.groq.com/keys",
+  },
+  {
+    id: "or-glm-53",
+    label: "OpenRouter Free — GLM 5.3",
+    badge: "Dark Creative RP",
+    description: "Strong fiction & ruthless character immersion (auto-fails over to Groq if rate-limited).",
+    provider: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "z-ai/glm-5.3:free",
+    keyHint: "Free OpenRouter key (sk-or-v1-...) at openrouter.ai/keys",
+  },
+  {
+    id: "or-gemma4-31b",
+    label: "OpenRouter Free — Gemma 4 31B",
+    badge: "Free Backup",
+    description: "Solid 31B free backup on OpenRouter.",
+    provider: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "google/gemma-4-31b-it:free",
+    keyHint: "Free OpenRouter key (sk-or-v1-...) at openrouter.ai/keys",
   },
 ];
 
@@ -155,7 +155,7 @@ export function SettingsView({
       geminiImageModel: geminiImageModel.trim() || "gemini-3.1-flash-image",
       llmBaseUrl: llmBaseUrl.trim(),
       llmApiKey: llmApiKey.trim(),
-      llmModel: llmModel.trim() || "deepseek/deepseek-chat-v3-0324:free",
+      llmModel: llmModel.trim() || "qwen/qwen3.8-27b",
       groqApiKey: groqApiKey.trim(),
     };
   }
@@ -490,7 +490,7 @@ export function SettingsView({
                 <input
                   value={llmBaseUrl}
                   onChange={(e) => setLlmBaseUrl(e.target.value)}
-                  placeholder="https://openrouter.ai/api/v1"
+                  placeholder="https://api.groq.com/openai/v1"
                   className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
                 />
               </div>
@@ -499,7 +499,7 @@ export function SettingsView({
                 <input
                   value={llmModel}
                   onChange={(e) => setLlmModel(e.target.value)}
-                  placeholder="deepseek/deepseek-chat-v3-0324:free"
+                  placeholder="qwen/qwen3.8-27b"
                   className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
                 />
               </div>

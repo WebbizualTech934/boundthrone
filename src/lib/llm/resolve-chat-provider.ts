@@ -12,11 +12,35 @@ export interface IncomingAIConfig {
   groqApiKey?: string;
 }
 
+const DEPRECATED_GROQ_MODELS = new Set([
+  "llama-3.3-70b-versatile",
+  "llama-3.1-70b-versatile",
+  "llama3-70b-8192",
+]);
+
+const DEPRECATED_OPENROUTER_MODELS = new Set([
+  "deepseek/deepseek-chat-v3-0324:free",
+  "nousresearch/hermes-3-llama-3.1-405b:free",
+  "mistralai/mistral-small-3.1-24b-instruct:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+]);
+
+function normalizeModelId(baseUrl: string, model: string): string {
+  const m = model.trim();
+  if (baseUrl.includes("groq.com") && (!m || DEPRECATED_GROQ_MODELS.has(m))) {
+    return "qwen/qwen3.8-27b";
+  }
+  if (baseUrl.includes("openrouter.ai") && (!m || DEPRECATED_OPENROUTER_MODELS.has(m))) {
+    return "z-ai/glm-5.3:free";
+  }
+  return m || "qwen/qwen3.8-27b";
+}
+
 /**
- * Resolves an ordered failover chain of chat LLM providers:
- * 1. User's configured primary (OpenRouter DeepSeek V3 Free by default)
- * 2. Automatic OpenRouter Hermes 3 405B Free failover if DeepSeek Free rate-limits
- * 3. Automatic Groq Llama 3.3 70B Free failover if OpenRouter is busy/unavailable
+ * Resolves an ordered failover chain of verified live chat LLM providers:
+ * 1. User's configured primary (Groq qwen/qwen3.8-27b by default)
+ * 2. Automatic Groq failover (qwen/qwen3.8-27b -> openai/gpt-oss-120b)
+ * 3. Automatic OpenRouter failover (z-ai/glm-5.3:free -> google/gemma-4-31b-it:free)
  */
 export function resolveChatProviders(cfg?: IncomingAIConfig): LLMProvider[] {
   const providers: LLMProvider[] = [];
@@ -32,6 +56,7 @@ export function resolveChatProviders(cfg?: IncomingAIConfig): LLMProvider[] {
 
   const groqKey =
     cfg?.groqApiKey?.trim() ||
+    (cfg?.llmBaseUrl?.includes("groq.com") ? cfg?.llmApiKey?.trim() : "") ||
     (cfg?.llmApiKey?.trim()?.startsWith("gsk_") ? cfg.llmApiKey.trim() : "") ||
     process.env.GROQ_API_KEY?.trim() ||
     "";
@@ -52,10 +77,10 @@ export function resolveChatProviders(cfg?: IncomingAIConfig): LLMProvider[] {
   const baseUrl =
     cfg?.llmBaseUrl?.trim() ||
     process.env.LLM_BASE_URL?.trim() ||
-    (openRouterKey
-      ? "https://openrouter.ai/api/v1"
-      : groqKey
+    (groqKey
       ? "https://api.groq.com/openai/v1"
+      : openRouterKey
+      ? "https://openrouter.ai/api/v1"
       : "");
 
   const primaryKey =
@@ -64,37 +89,35 @@ export function resolveChatProviders(cfg?: IncomingAIConfig): LLMProvider[] {
     process.env.LLM_API_KEY?.trim() ||
     "";
 
-  const primaryModel =
+  const rawPrimaryModel =
     cfg?.llmModel?.trim() ||
     process.env.LLM_MODEL?.trim() ||
-    (baseUrl.includes("groq.com")
-      ? "llama-3.3-70b-versatile"
-      : "deepseek/deepseek-chat-v3-0324:free");
+    (baseUrl.includes("openrouter.ai") ? "z-ai/glm-5.3:free" : "qwen/qwen3.8-27b");
+
+  const primaryModel = normalizeModelId(baseUrl, rawPrimaryModel);
+
+  const seen = new Set<string>();
+  const addProvider = (url: string, key: string, model: string) => {
+    const k = `${url}::${model}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    providers.push(new OpenAICompatibleProvider(url, key, model));
+  };
 
   if (baseUrl && (primaryKey || baseUrl.includes("localhost") || baseUrl.includes("127.0.0.1"))) {
-    providers.push(new OpenAICompatibleProvider(baseUrl, primaryKey, primaryModel));
+    addProvider(baseUrl, primaryKey, primaryModel);
   }
 
-  // Failover 1: If primary is OpenRouter DeepSeek, add Hermes 3 405B Free as instant backup
-  if (openRouterKey && primaryModel !== "nousresearch/hermes-3-llama-3.1-405b:free") {
-    providers.push(
-      new OpenAICompatibleProvider(
-        "https://openrouter.ai/api/v1",
-        openRouterKey,
-        "nousresearch/hermes-3-llama-3.1-405b:free"
-      )
-    );
+  // Verified live Groq chain (ultra-fast, HTTP 200 verified)
+  if (groqKey) {
+    addProvider("https://api.groq.com/openai/v1", groqKey, "qwen/qwen3.8-27b");
+    addProvider("https://api.groq.com/openai/v1", groqKey, "openai/gpt-oss-120b");
   }
 
-  // Failover 2: Always add Groq Llama 3.3 70B if a Groq key is configured and wasn't already primary
-  if (groqKey && !(baseUrl.includes("groq.com") && primaryModel === "llama-3.3-70b-versatile")) {
-    providers.push(
-      new OpenAICompatibleProvider(
-        "https://api.groq.com/openai/v1",
-        groqKey,
-        "llama-3.3-70b-versatile"
-      )
-    );
+  // Verified live OpenRouter free chain
+  if (openRouterKey) {
+    addProvider("https://openrouter.ai/api/v1", openRouterKey, "z-ai/glm-5.3:free");
+    addProvider("https://openrouter.ai/api/v1", openRouterKey, "google/gemma-4-31b-it:free");
   }
 
   // Final fallback: Gemini if configured
@@ -112,8 +135,8 @@ export function resolveChatProviders(cfg?: IncomingAIConfig): LLMProvider[] {
 }
 
 /**
- * Streams chat across the failover chain: if the first provider returns a 429 or error
- * before emitting any text, automatically fails over to the next provider seamlessly.
+ * Streams chat across the failover chain: if the first provider returns a 429, 404, or error
+ * before emitting any text, automatically fails over to the next live provider seamlessly.
  */
 export async function* streamWithFailover(
   providers: LLMProvider[],
@@ -134,7 +157,6 @@ export async function* streamWithFailover(
         yield { ...ev, activeModel: provider.model, activeProvider: provider.name };
         return;
       } else if (ev.type === "refusal") {
-        // If refused before output and another provider is available, fail over!
         if (!emittedAnyDelta && i < providers.length - 1) {
           lastError = ev;
           failedBeforeDelta = true;

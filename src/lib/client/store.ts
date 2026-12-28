@@ -42,9 +42,9 @@ export const DEFAULT_AI_CONFIG: ClientAIConfig = {
   provider: "openai-compatible",
   geminiApiKey: "",
   geminiModel: "gemini-3.5-flash-lite",
-  llmBaseUrl: "https://openrouter.ai/api/v1",
+  llmBaseUrl: "https://api.groq.com/openai/v1",
   llmApiKey: "",
-  llmModel: "deepseek/deepseek-chat-v3-0324:free",
+  llmModel: "qwen/qwen3.8-27b",
   groqApiKey: "",
   imageProvider: "gemini",
   geminiImageModel: "gemini-3.1-flash-image",
@@ -210,6 +210,18 @@ export function normalizeWorkspace(raw: Partial<WorkspaceState> | null | undefin
     ? raw.chats.map((ch) => (ch.chatStyle ? ch : { ...ch, chatStyle: "brutal" as const }))
     : [];
 
+  const mergedAiConfig: ClientAIConfig = { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) };
+  if (
+    mergedAiConfig.llmModel === "llama-3.3-70b-versatile" ||
+    mergedAiConfig.llmModel === "deepseek/deepseek-chat-v3-0324:free" ||
+    mergedAiConfig.llmModel === "nousresearch/hermes-3-llama-3.1-405b:free" ||
+    mergedAiConfig.llmModel === "mistralai/mistral-small-3.1-24b-instruct:free"
+  ) {
+    mergedAiConfig.llmModel = mergedAiConfig.llmBaseUrl.includes("openrouter.ai")
+      ? "z-ai/glm-5.3:free"
+      : "qwen/qwen3.8-27b";
+  }
+
   return {
     ...createEmptyWorkspace(),
     ...raw,
@@ -218,7 +230,7 @@ export function normalizeWorkspace(raw: Partial<WorkspaceState> | null | undefin
     characters: baseChars,
     chats: baseChats,
     wallpapers: baseWps,
-    aiConfig: { ...DEFAULT_AI_CONFIG, ...(raw.aiConfig || {}) },
+    aiConfig: mergedAiConfig,
   };
 }
 
