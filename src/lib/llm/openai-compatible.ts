@@ -9,7 +9,8 @@ export class OpenAICompatibleProvider implements LLMProvider {
   constructor(baseUrl: string, apiKey?: string, model?: string) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.apiKey = apiKey || "";
-    this.model = model || process.env.LLM_MODEL || "llama3.1:8b";
+    this.model =
+      model || process.env.LLM_MODEL || "deepseek/deepseek-chat-v3-0324:free";
   }
 
   async *streamChat(params: LLMStreamParams): AsyncIterable<LLMStreamEvent> {
@@ -20,12 +21,19 @@ export class OpenAICompatibleProvider implements LLMProvider {
     if (this.apiKey) {
       headers.Authorization = `Bearer ${this.apiKey}`;
     }
+    if (this.baseUrl.includes("openrouter.ai")) {
+      headers["HTTP-Referer"] = "https://boundthrone.netlify.app";
+      headers["X-Title"] = "Bound Throne";
+    }
 
-    const body = {
+    const body: Record<string, unknown> = {
       model: this.model,
       stream: true,
       temperature: params.temperature,
+      top_p: params.topP ?? 0.93,
       max_tokens: params.maxTokens,
+      frequency_penalty: 0.35,
+      presence_penalty: 0.25,
       messages: [
         { role: "system", content: params.systemPrompt },
         ...params.messages.map((m) => ({ role: m.role, content: m.content })),
@@ -59,7 +67,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
         provider: this.name,
         retryAfterSeconds: retryHeader ? Number.parseInt(retryHeader, 10) || 20 : 20,
         message:
-          "Upstream LLM endpoint returned HTTP 429 (rate limit / quota exceeded). You can continue editing drafts or retry shortly.",
+          "Free model rate limit hit (HTTP 429). Wait a few seconds or switch to another free preset (Hermes 3 / Mistral / Groq) in Admin & Stats.",
       };
       return;
     }
@@ -69,7 +77,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
       yield {
         type: "error",
         provider: this.name,
-        message: `Endpoint error (${response.status}): ${errText.slice(0, 260) || response.statusText}`,
+        message: `Endpoint error (${response.status}): ${errText.slice(0, 280) || response.statusText}`,
       };
       return;
     }
@@ -78,6 +86,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
     const decoder = new TextDecoder();
     let buffer = "";
     let fullText = "";
+    let inThinkBlock = false;
 
     try {
       while (true) {
@@ -102,14 +111,29 @@ export class OpenAICompatibleProvider implements LLMProvider {
                 model: this.model,
                 reason: "Upstream model stopped generation due to content policy.",
                 suggestion:
-                  "Rephrase the last turn, adjust the Tone Controls in the right inspector, or switch to a local model.",
+                  "Try switching to Hermes 3 or DeepSeek V3 in Admin & Stats, or rephrase the last turn.",
               };
               return;
             }
-            const delta = choice?.delta?.content;
+            let delta = choice?.delta?.content;
             if (typeof delta === "string" && delta.length > 0) {
-              fullText += delta;
-              yield { type: "delta", text: delta };
+              // Strip <think>...</think> reasoning tags if emitted by reasoning models
+              if (delta.includes("<think>")) {
+                inThinkBlock = true;
+                delta = delta.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, "");
+              }
+              if (inThinkBlock) {
+                if (delta.includes("</think>")) {
+                  inThinkBlock = false;
+                  delta = delta.slice(delta.indexOf("</think>") + 8);
+                } else {
+                  delta = "";
+                }
+              }
+              if (delta.length > 0) {
+                fullText += delta;
+                yield { type: "delta", text: delta };
+              }
             }
           } catch {
             // Skip malformed SSE line
@@ -120,7 +144,6 @@ export class OpenAICompatibleProvider implements LLMProvider {
       reader.releaseLock();
     }
 
-    yield { type: "done", fullText, model: this.model };
+    yield { type: "done", fullText: fullText.trim(), model: this.model };
   }
 }
-

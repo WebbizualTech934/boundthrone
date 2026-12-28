@@ -32,6 +32,60 @@ interface SettingsViewProps {
   onResetWorkspace: () => void;
 }
 
+interface RPModelPreset {
+  id: string;
+  label: string;
+  badge: string;
+  description: string;
+  provider: "openai-compatible" | "gemini";
+  baseUrl: string;
+  model: string;
+  keyHint: string;
+}
+
+const FREE_RP_PRESETS: RPModelPreset[] = [
+  {
+    id: "or-deepseek-v3",
+    label: "OpenRouter Free — DeepSeek V3",
+    badge: "Best Brutal RP",
+    description: "Zero-softening psychological warfare, humiliation, worship & gritty fights (English + Tanglish).",
+    provider: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "deepseek/deepseek-chat-v3-0324:free",
+    keyHint: "Free key at openrouter.ai/keys (no credit card)",
+  },
+  {
+    id: "or-hermes-3",
+    label: "OpenRouter Free — Hermes 3 405B",
+    badge: "Most Unfiltered",
+    description: "Zero-polite persona immersion — never lectures, never softens, commits 100% to raw dominance.",
+    provider: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "nousresearch/hermes-3-llama-3.1-405b:free",
+    keyHint: "Free key at openrouter.ai/keys (no credit card)",
+  },
+  {
+    id: "or-mistral-small",
+    label: "OpenRouter Free — Mistral Small 3.1",
+    badge: "Sharp & Blunt",
+    description: "Cold, blunt, fast backup when DeepSeek or Hermes is busy.",
+    provider: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "mistralai/mistral-small-3.1-24b-instruct:free",
+    keyHint: "Free key at openrouter.ai/keys (no credit card)",
+  },
+  {
+    id: "groq-llama-70b",
+    label: "Groq Free — Llama 3.3 70B",
+    badge: "Instant Speed",
+    description: "Instant Character.AI streaming speed with generous free daily quota.",
+    provider: "openai-compatible",
+    baseUrl: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
+    keyHint: "Free key at console.groq.com/keys (no credit card)",
+  },
+];
+
 export function SettingsView({
   workspace,
   hasServerGeminiKey,
@@ -71,8 +125,22 @@ export function SettingsView({
 
   const isLiveReady =
     provider === "openai-compatible"
-      ? Boolean(llmBaseUrl.trim())
+      ? Boolean(
+          llmBaseUrl.trim() &&
+            (llmApiKey.trim() ||
+              llmBaseUrl.includes("localhost") ||
+              llmBaseUrl.includes("127.0.0.1"))
+        )
       : Boolean(geminiApiKey.trim() || hasServerGeminiKey);
+
+  function applyFreePreset(preset: RPModelPreset) {
+    setProvider(preset.provider);
+    setLlmBaseUrl(preset.baseUrl);
+    setLlmModel(preset.model);
+    setNotice(
+      `Preset selected: ${preset.label}. Paste your free API key (${preset.keyHint}) and click Save Live Settings.`
+    );
+  }
 
   function buildNextConfig(): ClientAIConfig {
     return {
@@ -192,13 +260,13 @@ export function SettingsView({
             <div>
               <h2 className="font-display text-lg font-bold text-white">
                 {isLiveReady
-                  ? "Live Real-Time AI Connected • Unlimited Local Storage"
-                  : "Paste Your Gemini API Key Below to Chat Live"}
+                  ? "Live Raw Roleplay AI Connected • Unlimited Local Storage"
+                  : "Paste Your Free OpenRouter or Groq API Key Below"}
               </h2>
               <p className="text-sm text-[#d2cedb]">
                 {isLiveReady
-                  ? "Your characters, chats, and memories save permanently on your device with zero character caps."
-                  : "Get a free key from Google AI Studio (aistudio.google.com/apikey) and paste it below."}
+                  ? "Chat runs on your raw roleplay model with anti-repetition tuning and zero character caps."
+                  : "Pick a 100% free roleplay preset below (OpenRouter DeepSeek V3 / Hermes 3 / Groq) — no credit card required."}
               </p>
             </div>
           </div>
@@ -297,18 +365,49 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-white">
             <KeyRound className="h-4 w-4 text-[#d4af63]" />
-            Google Gemini &amp; Local AI Configuration
+            Raw Roleplay AI (OpenRouter / Groq Free) &amp; Image Config
           </h2>
           {hasServerGeminiKey && !geminiApiKey && (
             <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-xs text-emerald-200">
-              Using Netlify Server Key
+              Netlify Image Key Active
             </span>
           )}
         </div>
         <p className="mt-1 text-sm text-[#a5a1b0]">
-          Your API key is stored privately in your browser and sent directly to Gemini on each
-          request—no demo mode and no server restarts.
+          Tap any 100% free non-polite roleplay preset below (no credit card), paste your free API key, and click Save. Images stay on Gemini / Photoreal AI.
         </p>
+
+        {/* 1-Click Free Raw Roleplay Presets */}
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {FREE_RP_PRESETS.map((preset) => {
+            const selected =
+              provider === preset.provider &&
+              llmBaseUrl.trim() === preset.baseUrl &&
+              llmModel.trim() === preset.model;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyFreePreset(preset)}
+                className={`rounded-xl border p-3 text-left transition ${
+                  selected
+                    ? "border-[#d4af63]/75 bg-[#d4af63]/15"
+                    : "border-white/10 bg-[#0e0e15] hover:border-white/25"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">{preset.label}</span>
+                  <span className="shrink-0 rounded-full border border-[#d62d44]/50 bg-[#b82235]/20 px-2 py-0.5 text-[10px] font-semibold text-[#ffd5dc]">
+                    {preset.badge}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-snug text-[#a5a1b0]">
+                  {preset.description}
+                </p>
+              </button>
+            );
+          })}
+        </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
@@ -320,8 +419,8 @@ export function SettingsView({
               }
               className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
             >
-              <option value="gemini">Google Gemini AI (Live)</option>
-              <option value="openai-compatible">Local Ollama / LM Studio / OpenRouter</option>
+              <option value="openai-compatible">OpenRouter Free / Groq Free / DeepSeek (Recommended for Brutal RP)</option>
+              <option value="gemini">Google Gemini AI (Fallback)</option>
             </select>
           </div>
 
@@ -382,34 +481,34 @@ export function SettingsView({
             <>
               <div>
                 <label className="text-xs font-medium text-[#c9c5d3]">
-                  OpenAI-Compatible Base URL
+                  Roleplay API Base URL
                 </label>
                 <input
                   value={llmBaseUrl}
                   onChange={(e) => setLlmBaseUrl(e.target.value)}
-                  placeholder="http://localhost:11434/v1"
-                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none"
+                  placeholder="https://openrouter.ai/api/v1"
+                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-[#c9c5d3]">Model Name</label>
+                <label className="text-xs font-medium text-[#c9c5d3]">Roleplay Model ID</label>
                 <input
                   value={llmModel}
                   onChange={(e) => setLlmModel(e.target.value)}
-                  placeholder="llama3.1:8b"
-                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none"
+                  placeholder="deepseek/deepseek-chat-v3-0324:free"
+                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d4af63]/50"
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="text-xs font-medium text-[#c9c5d3]">
-                  Endpoint API Key (optional)
+                  OpenRouter / Groq API Key (100% Free — No Credit Card)
                 </label>
                 <input
                   type="password"
                   value={llmApiKey}
                   onChange={(e) => setLlmApiKey(e.target.value)}
-                  placeholder="Optional bearer token"
-                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white outline-none"
+                  placeholder="Paste your free OpenRouter (sk-or-v1-...) or Groq (gsk_...) API key"
+                  className="mt-1.5 w-full rounded-xl border border-white/12 bg-[#0e0e15] px-3 py-2.5 text-sm text-white placeholder-[#787385] outline-none focus:border-[#d4af63]/50"
                 />
               </div>
             </>

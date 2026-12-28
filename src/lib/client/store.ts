@@ -38,12 +38,12 @@ export interface WorkspaceState {
 }
 
 export const DEFAULT_AI_CONFIG: ClientAIConfig = {
-  provider: "gemini",
+  provider: "openai-compatible",
   geminiApiKey: "",
   geminiModel: "gemini-3.5-flash-lite",
-  llmBaseUrl: "http://localhost:11434/v1",
+  llmBaseUrl: "https://openrouter.ai/api/v1",
   llmApiKey: "",
-  llmModel: "llama3.1:8b",
+  llmModel: "deepseek/deepseek-chat-v3-0324:free",
   imageProvider: "gemini",
   geminiImageModel: "gemini-3.1-flash-image",
   imageBaseUrl: "",
