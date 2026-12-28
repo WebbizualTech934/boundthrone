@@ -193,6 +193,7 @@ export function CharacterStudioModal({
   const [generatingWallpaper, setGeneratingWallpaper] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
+  const [analyzingImage, setAnalyzingImage] = useState(false);
   const [autoFilling, setAutoFilling] = useState(false);
   const [expandingLong, setExpandingLong] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -322,12 +323,69 @@ export function CharacterStudioModal({
     }
   }
 
+  async function createVisionSnapshot(dataUrl: string): Promise<string> {
+    // Downscale uploaded image (or grab first frame of GIF) to a fast 512px JPEG for Vision API
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 512 / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  async function analyzeUploadedImageTraits(dataUrl: string) {
+    setAnalyzingImage(true);
+    setStatusNote("Analyzing uploaded image to auto-update physical traits...");
+    try {
+      const snapshot = await createVisionSnapshot(dataUrl);
+      const res = await fetch("/api/ai/analyze-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageDataUrl: snapshot, aiConfig }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.appearanceDetails) {
+        const d = data.appearanceDetails as Partial<AppearanceDetails>;
+        setAppearance((prev) => ({
+          biceps: d.biceps || prev.biceps,
+          thighs: d.thighs || prev.thighs,
+          calves: d.calves || prev.calves,
+          skinTone: d.skinTone || prev.skinTone,
+          dress: d.dress || prev.dress,
+          location: d.location || prev.location,
+          hairstyle: d.hairstyle || prev.hairstyle,
+          wallpaperScenario: d.wallpaperScenario || prev.wallpaperScenario,
+        }));
+        setStatusNote("Physical traits automatically updated from your uploaded image!");
+      } else {
+        setStatusNote("Image uploaded! (Add OpenRouter/Gemini key to auto-extract traits.)");
+      }
+    } catch {
+      setStatusNote("Image uploaded!");
+    } finally {
+      setAnalyzingImage(false);
+    }
+  }
+
   async function handleUploadAvatar(file: File) {
     setUploadingAvatar(true);
     setError(null);
     try {
       const dataUrl = await fileToDataUrl(file, 768);
       setAvatarUrl(dataUrl);
+      void analyzeUploadedImageTraits(dataUrl);
     } catch {
       setError("Failed to upload profile picture.");
     } finally {
@@ -341,6 +399,7 @@ export function CharacterStudioModal({
     try {
       const dataUrl = await fileToDataUrl(file, 1600);
       setWallpaperUrl(dataUrl);
+      void analyzeUploadedImageTraits(dataUrl);
     } catch {
       setError("Failed to upload wallpaper.");
     } finally {
@@ -721,13 +780,21 @@ export function CharacterStudioModal({
 
               {/* Guided Physical Appearance */}
               <div className="space-y-3 rounded-2xl border border-white/10 bg-[#15121c] p-4">
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-[#f5dfb0]">
-                    Physical Appearance &amp; Scene Builder
-                  </h3>
-                  <p className="text-[11px] text-[#9a91a4]">
-                    Fill each detail so Gemini generates a real, photorealistic 1:1 profile pic &amp; auto-fit wallpaper.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-[#f5dfb0]">
+                      Physical Appearance &amp; Scene Builder
+                    </h3>
+                    <p className="text-[11px] text-[#9a91a4]">
+                      Fill each detail—or upload a photo/GIF below to auto-fill physical traits from the image.
+                    </p>
+                  </div>
+                  {analyzingImage && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d4af63]/40 bg-[#d4af63]/15 px-2.5 py-1 text-[11px] font-medium text-[#f5dfb0]">
+                      <Sparkles className="h-3 w-3 animate-pulse" />
+                      Reading image traits...
+                    </span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

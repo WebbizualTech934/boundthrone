@@ -5,7 +5,7 @@ import { GeminiImageProvider, OpenAICompatibleImageProvider } from "@/lib/image/
 
 const aiImageSchema = z.object({
   characterName: z.string().optional().default("Character"),
-  scenePrompt: z.string().min(3).max(1600),
+  scenePrompt: z.string().min(3).max(12000),
   aspect: z.enum(["square", "portrait", "wide"]).optional().default("wide"),
   priorScenePrompt: z.string().nullable().optional(),
   visualAnchor: z
