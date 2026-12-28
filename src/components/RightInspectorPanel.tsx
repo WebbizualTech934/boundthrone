@@ -681,10 +681,10 @@ export function RightInspectorPanel({
               <div className="flex flex-wrap gap-2 pt-1">
                 <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#1a1622] px-3 py-2 text-xs font-medium text-[#e6e2ee] transition hover:border-[#c5a059]/45">
                   <Upload className="h-3.5 w-3.5" />
-                  {uploadingWp ? "Uploading..." : "Upload"}
+                  {uploadingWp ? "Uploading..." : "Upload Image / GIF"}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.gif"
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];

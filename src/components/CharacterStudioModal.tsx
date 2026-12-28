@@ -889,10 +889,10 @@ export function CharacterStudioModal({
                   <div className="flex items-center justify-between">
                     <div>
                       <h4 className="text-xs font-semibold text-white">
-                        Wallpaper (Auto-Fit)
+                        Wallpaper (Image / Animated GIF)
                       </h4>
                       <p className="text-[11px] text-[#9a91a4]">
-                        Auto-fits cleanly on both mobile &amp; desktop
+                        Supports animated GIFs &amp; auto-fits cleanly on mobile + desktop
                       </p>
                     </div>
                     <span className="rounded-full border border-[#d4af63]/35 bg-[#d4af63]/10 px-2 py-0.5 text-[10px] text-[#f5dfb0]">
@@ -930,10 +930,10 @@ export function CharacterStudioModal({
                     </button>
                     <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#1d1826] px-3 py-2 text-xs font-medium text-[#ece7df] transition hover:bg-white/10">
                       <Upload className="h-3.5 w-3.5" />
-                      {uploadingWallpaper ? "Uploading..." : "Upload"}
+                      {uploadingWallpaper ? "Uploading..." : "Upload / GIF"}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,.gif"
                         className="hidden"
                         onChange={(e) => {
                           const f = e.target.files?.[0];

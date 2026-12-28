@@ -617,9 +617,9 @@ export function ChatWorkspace({
 
       {/* Sticky Glassmorphism Chat Header */}
       <header
-        className={`relative z-20 flex items-center justify-between border-b px-3 py-2.5 backdrop-blur-xl sm:px-5 ${
+        className={`relative z-20 flex items-center justify-between border-b px-3 py-2.5 backdrop-blur-md sm:px-5 ${
           showWallpaper
-            ? "border-white/20 bg-black/45 shadow-lg"
+            ? "border-white/20 bg-black/25 shadow-lg"
             : "border-white/10 bg-[#101018]/88"
         }`}
       >
@@ -849,14 +849,14 @@ export function ChatWorkspace({
                 </div>
 
                 <div
-                  className={`relative max-w-[92%] rounded-2xl border px-5 py-3.5 text-[15px] leading-[1.68] shadow-xl backdrop-blur-xl sm:max-w-[85%] sm:text-[16px] ${
+                  className={`relative max-w-[92%] rounded-2xl border px-5 py-3.5 text-[15px] leading-[1.68] shadow-lg sm:max-w-[85%] sm:text-[16px] ${
                     showWallpaper
                       ? isUser
-                        ? "border-[#e0485e]/40 bg-[#3a121f]/58 text-white shadow-black/40"
-                        : "border-white/20 bg-black/48 text-white shadow-black/40"
+                        ? "border-[#ff6b81]/35 bg-[#4a1224]/22 text-white shadow-black/25 backdrop-blur-[3px] [text-shadow:0_1px_4px_rgba(0,0,0,0.88)]"
+                        : "border-white/25 bg-black/18 text-white shadow-black/25 backdrop-blur-[3px] [text-shadow:0_1px_4px_rgba(0,0,0,0.88)]"
                       : isUser
-                      ? "border-[#b82235]/45 bg-[#2a1219]/90 text-[#f7f5f2]"
-                      : "border-white/12 bg-[#14141c]/92 text-[#f2f0ed]"
+                      ? "border-[#b82235]/45 bg-[#2a1219]/90 text-[#f7f5f2] backdrop-blur-xl"
+                      : "border-white/12 bg-[#14141c]/92 text-[#f2f0ed] backdrop-blur-xl"
                   }`}
                 >
                   {editingId === msg.id ? (
@@ -1096,10 +1096,10 @@ export function ChatWorkspace({
                 </span>
               </div>
               <div
-                className={`max-w-[92%] rounded-2xl border px-5 py-3.5 text-[15px] leading-[1.68] shadow-xl backdrop-blur-xl sm:max-w-[85%] sm:text-[16px] ${
+                className={`max-w-[92%] rounded-2xl border px-5 py-3.5 text-[15px] leading-[1.68] shadow-lg sm:max-w-[85%] sm:text-[16px] ${
                   showWallpaper
-                    ? "border-[#d4af63]/40 bg-black/50 text-white"
-                    : "border-[#d4af63]/30 bg-[#14141c]/94 text-[#f2f0ed]"
+                    ? "border-[#d4af63]/40 bg-black/18 text-white backdrop-blur-[3px] [text-shadow:0_1px_4px_rgba(0,0,0,0.88)]"
+                    : "border-[#d4af63]/30 bg-[#14141c]/94 text-[#f2f0ed] backdrop-blur-xl"
                 }`}
               >
                 <RoleplayText content={streamingText} streaming />
@@ -1114,9 +1114,9 @@ export function ChatWorkspace({
       {/* Glassmorphism Composer */}
       <form
         onSubmit={handleSend}
-        className={`relative z-20 border-t px-3 py-2.5 pb-20 backdrop-blur-xl sm:px-6 md:pb-3 ${
+        className={`relative z-20 border-t px-3 py-2.5 pb-20 backdrop-blur-md sm:px-6 md:pb-3 ${
           showWallpaper
-            ? "border-white/20 bg-black/40"
+            ? "border-white/20 bg-black/22"
             : "border-white/10 bg-[#101018]/92"
         }`}
       >
@@ -1159,10 +1159,10 @@ export function ChatWorkspace({
         </div>
 
         <div
-          className={`mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border p-2 shadow-xl backdrop-blur-xl focus-within:border-[#d4af63]/65 ${
+          className={`mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border p-2 shadow-xl focus-within:border-[#d4af63]/65 ${
             showWallpaper
-              ? "border-white/25 bg-black/50"
-              : "border-white/15 bg-[#181822]/95"
+              ? "border-white/25 bg-black/25 backdrop-blur-md"
+              : "border-white/15 bg-[#181822]/95 backdrop-blur-xl"
           }`}
         >
           <textarea

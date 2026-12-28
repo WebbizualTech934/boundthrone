@@ -418,7 +418,14 @@ export async function fileToDataUrl(file: File, maxDim = 1024): Promise<string> 
     reader.onerror = () => reject(new Error("Failed to read file"));
     reader.onload = () => {
       const rawUrl = String(reader.result || "");
-      if (!file.type.startsWith("image/") || file.type === "image/svg+xml" || file.size < 120_000) {
+      // Preserve animated GIFs and SVGs untouched (canvas would flatten GIF animation into a static frame)
+      if (
+        !file.type.startsWith("image/") ||
+        file.type === "image/gif" ||
+        file.name.toLowerCase().endsWith(".gif") ||
+        file.type === "image/svg+xml" ||
+        file.size < 120_000
+      ) {
         resolve(rawUrl);
         return;
       }
